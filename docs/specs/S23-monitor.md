@@ -76,7 +76,8 @@ therefore keeps advancing, and that is correct, not a leak.
 monitor lets go of the stop and answers `Resumed`. The stop, when it comes, arrives asynchronously — that is what
 the library's `on_stop` is for, and it is the piece that waits for TRX64 to move the run-control verbs into
 `trx64-monitor`. The bounded forms (`Pc`, `Cycles`) and `step` are finished here and now, out of band, because a
-bound is a question about the C64 alone. Reset stays the firmware's: the monitor does not reach around it.
+bound is a question about the C64 alone. Out of band still lends guest DDR (`C64Port::with_ddr_lent`), as every run of
+the port does: the REU's RAM is guest DDR. Reset stays the firmware's: the monitor does not reach around it.
 
 Verbs: `fw halt | go | step [n]` for the firmware, `c64 [halt | go | step [n]]` for the C64, `status` for both.
 

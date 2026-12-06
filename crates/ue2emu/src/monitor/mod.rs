@@ -921,6 +921,44 @@ mod tests {
         assert_eq!(stop.steps.len(), 2, "one entry per retired instruction, for the library's flow tracker");
     }
 
+    /// `until` over an REU transfer: the out-of-band run has guest DDR lent like the port's own runs, so a fetch
+    /// brings the REU's bytes and a stash lands in DDR. Without the lease the fetch filled C64 memory with the REU's
+    /// floating bus and the stash was dropped (UltimateNewcomer's loader, 2026-12-06).
+    #[test]
+    fn until_over_an_reu_transfer_moves_the_reus_bytes() {
+        use ue2_core::c64host::C64Backend;
+        /// `REU_MEMORY_BASE` (c64.h:14): the REU's RAM in guest DDR.
+        const REU: usize = 0x0100_0000;
+        let mut m = machine();
+        trx64(&mut m).unwrap().set_reu_enabled(true);
+        m.bus.ram[REU..REU + 4].copy_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
+        let (mut s, mut st) = (MonitorSession::new(), State::default());
+        let mut run = |m: &mut Machine, line: &str| exec(m, &mut s, &mut st, line).expect(line);
+
+        // REC registers $DF01 command, $DF02/03 C64 address, $DF04-06 REU address, $DF07/08 length.
+        let reg = |r: u8, v: u8| [0xa9, v, 0x8d, r, 0xdf]; // LDA #v : STA $DFrr
+        let mut prog = vec![0x78]; // SEI: no ROMs here, so no vectors to take
+        for (r, v) in [(2, 0x00), (3, 0x04), (4, 0x00), (5, 0x00), (6, 0x00), (7, 0x04), (8, 0x00), (1, 0x81)] {
+            prog.extend(reg(r, v)); // fetch REU $000000 -> $0400, 4 bytes, armed for the $FF00 trigger
+        }
+        prog.extend([0x8d, 0x00, 0xff]); // STA $FF00: the trigger
+        for (r, v) in [(2, 0x10), (3, 0x04), (4, 0x00), (5, 0x01), (6, 0x00), (7, 0x04), (8, 0x00), (1, 0x90)] {
+            prog.extend(reg(r, v)); // stash $0410 -> REU $000100, 4 bytes, at once
+        }
+        let end = 0xc000 + prog.len();
+        prog.push(0xea); // NOP: where `until` stops
+        let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+        run(&mut m, &format!("wr c000 {}", hex(&prog)));
+        run(&mut m, "wr 0410 11 22 33 44");
+        run(&mut m, "r pc=c000");
+
+        let stop = run(&mut m, &format!("until {end:04x}"));
+        assert!(stop.contains(&format!("at ${end:04x}")) && stop.ends_with("pc\n"), "stopped at the NOP: {stop}");
+        let fetched = run(&mut m, "m 0400 0403");
+        assert!(fetched.contains("de ad be ef"), "the fetch brought the REU's bytes, not its floating bus: {fetched}");
+        assert_eq!(m.bus.ram[REU + 0x100..REU + 0x104], [0x11, 0x22, 0x33, 0x44], "the stash reached guest DDR");
+    }
+
     // ---- S38: the ring verbs and the monitor's files (docs/specs/S38-trx64-ring.md §7) ----
 
     /// A machine whose C64 has the firmware's ROMs and TRX64's rings on, booted to READY by the bridge alone: there

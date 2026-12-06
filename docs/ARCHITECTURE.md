@@ -939,7 +939,8 @@ It has no TRX64 types.
 
 - The FPGA's cartridge logic, REU and sampler read the same SDRAM the firmware writes. UE2 does not copy it:
   `C64Port` lends `IoCtx::ram` to the backend (`lend_ddr(Some)`) before every sync and every tick and takes it back
-  (`lend_ddr(None)`) before it returns; `ctx.ram` is only read in between.
+  (`lend_ddr(None)`) before it returns; `ctx.ram` is only read in between. The monitor's out-of-band C64 runs take
+  the same lease through `C64Port::with_ddr_lent`.
 - `CartLogic` serves ROM from DDR `0x03C00000` (22 cart bits), cart RAM from `0x00EF0000` and GeoRAM from
   `0x01000000` live, so EasyFlash writes land in the firmware's image of the cartridge.
 - TRX64 holds its REU store for the life of the device, but a borrow cannot be held. `ReuRam` is a second shared
