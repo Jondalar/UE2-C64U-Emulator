@@ -35,7 +35,7 @@ scripts/smoke-all.sh                                      # release build, every
 
 - The firmware tests take the tree from `$UE2_FIRMWARE`, default `firmware/1541ultimate` under the repo root; the
   loader tests skip when its ELF is missing (`crates/ue2-core/src/loader.rs:238-246`). With the firmware, 0.7.6
-  gives 735 passed, 1 ignored.
+  gives 736 passed, 1 ignored.
 - `scripts/make-sd-image.sh` (used by `smoke-all.sh`) needs a macOS login session.
 
 ### Platforms
@@ -69,7 +69,7 @@ Without vcpkg, `cargo build --release -p ue2emu --no-default-features --features
 ### TRX64 dependency
 
 `crates/c64-bridge` takes `trx64-core`, and `crates/ue2emu` takes `trx64-core` and `trx64-monitor`, from GitHub,
-pinned by tag in their `Cargo.toml` to `v0.14.7`; cargo fetches it on the first build. Its build.rs compiles the
+pinned by tag in their `Cargo.toml` to `v0.14.8`; cargo fetches it on the first build. Its build.rs compiles the
 vendored reSID C++, so a C++ compiler is needed.
 `cargo build --release -p ue2emu --no-default-features` builds without TRX64 (`--c64 none` only). The bridge drives
 TRX64 internals, so run the tests and the C64 smokes (`scripts/smoke-c64-all.sh`) before moving the tag.

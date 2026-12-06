@@ -959,6 +959,20 @@ mod tests {
         assert_eq!(m.bus.ram[REU + 0x100..REU + 0x104], [0x11, 0x22, 0x33, 0x44], "the stash reached guest DDR");
     }
 
+    /// `r a= x= y= sp=` hold over a step: the library writes them into the core the run executes (`c64_core`), not
+    /// only into `cpu6510`, which the run copies back over (TRX64 v0.14.8; with v0.14.7 only `pc=` held).
+    #[test]
+    fn register_edits_hold_over_a_step() {
+        let mut m = machine();
+        let (mut s, mut st) = (MonitorSession::new(), State::default());
+        let mut run = |m: &mut Machine, line: &str| exec(m, &mut s, &mut st, line).expect(line);
+        run(&mut m, "wr c000 ea ea"); // NOP NOP
+        run(&mut m, "r pc=c000 a=12 x=34 y=56 sp=f0");
+        run(&mut m, "step");
+        let core = &trx64(&mut m).unwrap().trx64().c64_core;
+        assert_eq!((core.reg_pc, core.reg_a, core.reg_x, core.reg_y, core.reg_sp), (0xc001, 0x12, 0x34, 0x56, 0xf0));
+    }
+
     // ---- S38: the ring verbs and the monitor's files (docs/specs/S38-trx64-ring.md §7) ----
 
     /// A machine whose C64 has the firmware's ROMs and TRX64's rings on, booted to READY by the bridge alone: there
