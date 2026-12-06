@@ -17,8 +17,10 @@
 //! last writer wins, so the firmware releasing its DMA stop releases ours too, and the halt is visible where the
 //! firmware looks — which is why every answer here reports the state it *reads*, never the state it set.
 
+use c64_bridge::Trx64Backend;
 use trx64_monitor::session::{FlowKind, StepClass};
 use trx64_monitor::{MonitorHost, Resumption, RunUntil, StopInfo};
+use ue2_core::devices::c64::C64Port;
 use ue2_core::machine::RunExit;
 use ue2_core::symbols::Symbols;
 
@@ -157,9 +159,8 @@ fn c64_step(host: &mut Host, n: u64) -> Result<String, String> {
     }
     let held = peek8(&host.m.bus, C64_STOP) & HAS_STOPPED != 0;
     set_stop(host, false);
-    arm_rings(host);
     let before = host.machine().c64_core.clk;
-    host.machine().run_for_full_capped(n * 64, n, &mut trx64_core::NullSink, |_, _, _, _, _, _, _| {});
+    run_c64(host, n * 64, n);
     let cycles = host.machine().c64_core.clk - before;
     if held {
         set_stop(host, true);
@@ -375,15 +376,18 @@ fn pc_cycle(host: &mut Host) -> (u16, u64) {
     (c64.c64_core.reg_pc, c64.c64_core.clk)
 }
 
-/// Run the C64's own core out of band: the firmware's clock does not move.
+/// Run the C64's own core out of band, at most `insns` instructions in `cycles`: the firmware's clock does not move.
+///
+/// The run goes through `C64Port` with guest DDR lent, as each of the port's own runs does. The REU's RAM is guest
+/// DDR (c64-bridge reu.rs), so without the lease a fetch fills the C64's memory with the REU's floating bus and a
+/// stash is dropped — `until` over a loader's DMA wrecked the zero page that way.
 fn run_c64(host: &mut Host, cycles: u64, insns: u64) {
-    arm_rings(host);
-    host.machine().run_for_full_capped(cycles, insns, &mut trx64_core::NullSink, |_, _, _, _, _, _, _| {});
-}
-
-/// S38: TRX64's per-instruction rings record a step out of band as they record a run, so `rstep` undoes it.
-fn arm_rings(host: &mut Host) {
-    if let Some(b) = super::trx64(host.m) {
+    let bus = &mut host.m.bus;
+    let Some(port) = bus.io.get_mut::<C64Port>() else { return };
+    port.with_ddr_lent(&mut bus.ram, |b| {
+        let Some(b) = b.as_any_mut().and_then(|a| a.downcast_mut::<Trx64Backend>()) else { return };
+        // S38: TRX64's per-instruction rings record a step out of band as they record a run, so `rstep` undoes it.
         b.arm_rings_for_step();
-    }
+        b.trx64().run_for_full_capped(cycles, insns, &mut trx64_core::NullSink, |_, _, _, _, _, _, _| {});
+    });
 }

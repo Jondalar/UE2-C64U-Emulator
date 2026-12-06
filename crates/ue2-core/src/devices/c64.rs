@@ -497,6 +497,21 @@ impl C64Port {
         self.backend.as_deref().filter(|_| !self.core_absent)
     }
 
+    /// [`Self::backend_mut`] with guest DDR lent for the length of `f`, as every access of this port that can run the
+    /// C64 lends it: a frontend that runs the C64 itself (S23's monitor steps it out of band) needs the lease too,
+    /// because the REU's RAM, the cartridges' ROM and RAM and the voices' samples are guest DDR. Without it the REU's
+    /// DMA reads its floating bus and drops what it writes. None while the core is absent (S41 §5).
+    pub fn with_ddr_lent<R>(&mut self, ram: &mut [u8], f: impl FnOnce(&mut dyn C64Backend) -> R) -> Option<R> {
+        if self.core_absent {
+            return None;
+        }
+        let b = self.backend.as_deref_mut()?;
+        b.lend_ddr(Some(&mut *ram));
+        let r = f(b);
+        self.return_ddr(ram);
+        Some(r)
+    }
+
     /// S41 §5: the core goes: the C64 runs up to `now` and stops there, with no clock, no picture and no sound, and the
     /// drives' WD177x interrupts into the ITU drop. With the host's decoupler (`decouple`, ultimate_sys.vhd a75c356, on
     /// the rise of `core_decouple`) the latches behind pages 0 and 3 go back to power-up once: C64_MODE with the C64's

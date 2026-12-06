@@ -96,6 +96,11 @@ advancing; only the 6510 stands.
 `step` finish out of band, and `resume(Forever)` answers `Resumed` because this C64 is driven by the firmware —
 the stop arrives later through `on_stop`.
 
+Out of band means TRX64's core with the firmware's clock standing, but with guest DDR lent through
+`C64Port::with_ddr_lent`, as for the port's own runs. The REU's RAM is guest DDR, and so are the cartridges' ROM and RAM
+and the voices' samples. Without the lease the REU's DMA read its floating bus: `until` over a loader's fetch filled
+the C64's zero page with one byte, and a stash was dropped (UltimateNewcomer, 2026-12-06).
+
 **M4 works: the VICE binary monitor.** `--vice-monitor [ADDR]` (default `127.0.0.1:6502`, off unless asked for)
 serves the protocol C64 Studio, IceBro Lite, VS64, VS65 and the .NET bridge speak — `crates/ue2emu/src/vice.rs`,
 ported from VICE 3.10's `src/monitor/monitor_binary.c`, byte for byte where the layouts are concerned. The C64 core
@@ -150,6 +155,7 @@ library (`on_stop` has no caller yet).
 | `monitor config read` on that dump | `00,OK` with an empty parse log: the firmware accepts its own spelling back |
 | `monitor g` / `z` / `step 3` / `n` / `ret` / `until` on a booted 3.15 | each answers on the C64 with its state and the instruction count; `g c000` sets the PC first; `until f000` runs out its budget and says so |
 | `monitor bk` | `no breakpoints (set: bk <addr>)` — the library's own verb, against our host |
+| `until_over_an_reu_transfer_moves_the_reus_bytes` | `until` over a fetch with the `$FF00` trigger and a stash: `de ad be ef` from the REU at `$0400`, the stash in DDR at REU `$000100`; without the lease `$0400` read `ff ff ff ff` |
 | `scripts/smoke-c64-carts.ctl` after the observer change | 27/27, unchanged |
 | The port audit (S23 §9.1) | every verb in `help` answers, except the 45 the library lists from the daemon's own help text and does not dispatch; those are pinned so drift fails the test either way |
 | A checkpoint on a booted 3.15 | set exec `$f000-$ffff`, resume, and the events arrive as `CHECKPOINT_INFO`, `REGISTER_INFO`, `STOPPED` with the C64 stopped at `$f116` |
@@ -171,3 +177,7 @@ library (`on_stop` has no caller yet).
   verbs through `CpuView`; `fw` shows the RISC-V's registers.
 - The verbs of the second half of the extraction (`g`, `until`, `step`, `bk` hits) answer through our fall-through
   until they land upstream.
+- The out-of-band runs call TRX64's core directly, not the bridge's `run_cpu`: its cartridge observer (EXROM/GAME
+  after an I/O access), its UCI wait and its SID tap do not see them.
+- `r a= x= y= sp= fl=` on the C64 do not hold: `trx64-monitor` v0.14.7 writes them into `cpu6510` only, and the
+  next run copies `c64_core` back over them; only `r pc=` writes both. TRX64's to fix.
