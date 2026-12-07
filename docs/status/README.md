@@ -30,13 +30,13 @@ What works, by milestone. Details are in the linked files.
   W25Q128 flash (S47).
 - **Speed** (60 s emulated at `--speed max`, upstream ELF, no flash, Apple M4): 6.0 s wall with `--c64 trx64`,
   0.74 s with `--c64 none`. Realtime headless with TRX64 takes about 19 % of one core.
-- **MultiCore** (`docs/specs/S44-multicore-cores.md`): the MultiCore core application starts as any core from a
-  profile (`--core`): the A1200 is identified with the multicore board profile and a valid hand-over page. The host
-  app starts a DFX .cor (VIC-20) and a large one (A1200) through the ICAP loader, and coreapp's "Return to host menu"
-  boots the host again (phase B, `scripts/smoke-s44-host.sh` with MultiCore's kit). The picture follows the MultiCore
-  host's HDMI mode (`docs/specs/S45-multicore-video.md`): the hand-over's video, the apps' mode requests (to the
-  host's mode request or a large core's own copy, `mode_req`), `--screen` or `--edid` for the monitor the host app
-  reads. `run --firmware X.txu` runs the host app of an update package (S46).
+- **MultiCore** (`docs/specs/S44-multicore-cores.md`): a MultiCore core's application starts as its core from a
+  profile (`--core`), with the multicore board profile and a valid hand-over page. The host app starts a DFX .cor or a
+  large one through the ICAP loader, and the core application's "Return to host menu" boots the host again
+  (`scripts/smoke-s44-cores.sh`, `scripts/smoke-s44-host.sh` with MultiCore's kit; rebuilt 2026-12-07, not run yet).
+  The picture follows the MultiCore host's HDMI mode (`docs/specs/S45-multicore-video.md`): the hand-over's video, the
+  apps' mode requests (to the host's mode request or a large core's own copy, `mode_req`), `--screen` or `--edid` for
+  the monitor the host app reads. `run --firmware X.txu` runs the host app of an update package (S46).
 - **Debugging** (`docs/status/gdb.md`): GDB on the firmware's RISC-V (`--gdb`) with symbols, software
   breakpoints and the FreeRTOS task list; the C64 side is served by the VICE binary monitor port
   (`docs/status/monitor.md`).
