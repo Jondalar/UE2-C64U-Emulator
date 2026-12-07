@@ -507,6 +507,9 @@ impl EmuThread {
                 if let Some(server) = vice.as_mut() {
                     server.poll(&mut machine, &mut monitor.ours);
                 }
+                // S23 §3: a run to a stop cannot go on with the firmware held; its owner hears so.
+                #[cfg(feature = "trx64")]
+                monitor.finish(&mut machine, vice.as_mut());
                 if apply_commands(&mut machine, commands, &mut inputs, &mut usb_dirs, &mut cart, &mut monitor, core.as_ref()) {
                     usb_dirs.finish(&mut machine, true);
                     cart.finish(&mut machine);
@@ -579,6 +582,9 @@ impl EmuThread {
             if let Some(server) = vice.as_mut() {
                 server.poll(&mut machine, &mut monitor.ours);
             }
+            // S23 §3: a run to a stop that reached it, in this slice, answers its line or the VICE port.
+            #[cfg(feature = "trx64")]
+            monitor.finish(&mut machine, vice.as_mut());
             if let RunExit::Breakpoint(pc) = exit {
                 monitor.note_stop(format!("breakpoint at {:08x} {}", pc, machine.symbols.format(pc)));
             }
@@ -631,9 +637,48 @@ pub struct MonitorState {
     /// What our own verbs keep between lines (S23 §6: `config set` before `config write`).
     #[cfg(feature = "trx64")]
     ours: crate::monitor::State,
+    /// S23 §3: the reply channel of a line that runs the C64 to a stop, answered when the stop holds.
+    #[cfg(feature = "trx64")]
+    waiting: Option<Sender<Result<String, String>>>,
 }
 
 impl MonitorState {
+    /// One line from the control channel: answered now, or, when it ran the C64 to a stop, kept for [`Self::finish`].
+    #[cfg(feature = "trx64")]
+    fn serve(&mut self, machine: &mut Machine, line: &str, done: Sender<Result<String, String>>) {
+        let answer = self.exec(machine, line);
+        if answer.is_ok() && crate::monitor::run::take_started(&mut self.ours) {
+            self.waiting = Some(done);
+        } else {
+            let _ = done.send(answer);
+        }
+    }
+
+    #[cfg(not(feature = "trx64"))]
+    fn serve(&mut self, machine: &mut Machine, line: &str, done: Sender<Result<String, String>>) {
+        let _ = done.send(self.exec(machine, line));
+    }
+
+    /// After a slice: a run to a stop that ended goes to whoever waits for it — the line's reply, or the VICE port's
+    /// `STOPPED`.
+    #[cfg(feature = "trx64")]
+    fn finish(&mut self, machine: &mut Machine, vice: Option<&mut ViceServer>) {
+        use crate::monitor::run::Owner;
+        let Some((owner, answer)) = crate::monitor::run::poll(machine, &mut self.ours) else { return };
+        match owner {
+            Owner::Line => {
+                if let Some(done) = self.waiting.take() {
+                    let _ = done.send(answer);
+                }
+            }
+            Owner::Vice => {
+                if let Some(server) = vice {
+                    server.run_stopped(machine, &mut self.ours);
+                }
+            }
+        }
+    }
+
     /// S23 M3: the firmware is held, so the run loop must not advance the machine.
     #[cfg(feature = "trx64")]
     fn firmware_held(&self) -> bool {
@@ -670,6 +715,7 @@ impl MonitorState {
         #[cfg(feature = "trx64")]
         {
             self.session = trx64_monitor::MonitorSession::default();
+            crate::monitor::run::core_swapped(&mut self.ours);
         }
     }
 }
@@ -710,9 +756,7 @@ fn apply_commands(
                 };
                 let _ = done.send(result);
             }
-            Ok(Command::Monitor { line, done }) => {
-                let _ = done.send(monitor.exec(machine, &line));
-            }
+            Ok(Command::Monitor { line, done }) => monitor.serve(machine, &line, done),
             Ok(Command::Core { absent, done }) => {
                 let result = if absent { machine.core_absent() } else { core_present(machine, core) };
                 if result.is_ok() && !absent {

@@ -106,10 +106,14 @@ while True:
 check("checkpoint_list", seen == 1 and struct.unpack("<I", body[:4])[0] == 1, f"{seen} listed")
 
 req(s, 9, 0x71, bytes([0]) + struct.pack("<H", 2))  # ADVANCE_INSTRUCTIONS
+# The answer comes at once and the machine runs to the stop; then REGISTER_INFO and STOPPED. A C64 that was stopped
+# before hears RESUMED in between, as VICE sends it when its monitor closes (monitor_binary.c:496-498).
 got = {}
-for _ in range(3):
+for _ in range(4):
     rid, rtype, err, body = response(s)
     got[rtype] = (rid, err)
+    if rtype == 0x62:
+        break
 check("advance", 0x71 in got and 0x31 in got and 0x62 in got, str(sorted(got)))
 check("event ids", all(got[t][0] == 0xffffffff for t in (0x31, 0x62)), "register info + stopped are events")
 

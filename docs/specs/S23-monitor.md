@@ -75,9 +75,28 @@ therefore keeps advancing, and that is correct, not a leak.
 `resume(Forever)` is the one case this host cannot finish: the C64 runs because the firmware drives it, so the
 monitor lets go of the stop and answers `Resumed`. The stop, when it comes, arrives asynchronously — that is what
 the library's `on_stop` is for, and it is the piece that waits for TRX64 to move the run-control verbs into
-`trx64-monitor`. The bounded forms (`Pc`, `Cycles`) and `step` are finished here and now, out of band, because a
-bound is a question about the C64 alone. Out of band still lends guest DDR (`C64Port::with_ddr_lent`), as every run of
-the port does: the REU's RAM is guest DDR. Reset stays the firmware's: the monitor does not reach around it.
+`trx64-monitor`.
+
+**A bounded run is the machine running.** `until`, `ret`, `n`, `step`/`z`, `c64 step`, VICE's `ADVANCE_INSTRUCTIONS`
+and `EXECUTE_UNTIL_RETURN`, and the trait's `resume(Pc | Cycles)` and `step` have no run of their own. The monitor
+arms a stop in the bridge (`Trx64Backend::monitor_run`: an address, a count of instructions, a count of cycles) and
+lets go of `C64_STOP`; the machine runs on as always, firmware and C64 together, through `run_cpu` with the
+cartridge's hints, the UCI's wait, the SID tap, the rings and guest DDR lent (the REU's RAM is guest DDR). The bridge
+ends the run at the instruction boundary of the stop — the exec table for an address, the run's instruction cap,
+its cycle target — and holds the 6510 there with `C64_STOP`'s hold (`crates/c64-bridge/src/monstop.rs`). The run
+loop asks after every slice; when the stop holds, the monitor writes `C64_STOP` itself, so the C64 stays stopped
+there, and answers. A monitor line's answer waits for it; the VICE port replies at once and sends `REGISTER_INFO`
+and `STOPPED` then (§8). The trait's bounded forms finish inside the call, running the machine slice by slice. The
+firmware's clock moves with every one of them, as it does in any run.
+
+One run at a time. A run that does not reach its stop ends on `c64 halt` (`halted`), on `c64 reset` (`reset`),
+when the firmware is held (a breakpoint, `fw halt`), when the core changes, or after 30 s of the machine's time
+(`budget`); its owner hears where the C64 stands. No run starts while the firmware is held: the C64 only runs while
+it does.
+
+Reset stays the firmware's: the monitor writes `C64_MODE` as the firmware does and gives its pulse, the line held
+while the machine runs 20 `ITU_TIMER` steps of 5 µs (c64.cc:615-623). With the firmware held there is no time for
+the pulse, and the monitor says so.
 
 Verbs: `fw halt | go | step [n]` for the firmware, `c64 [halt | go | step [n]]` for the C64, `status` for both.
 
@@ -194,7 +213,9 @@ API and it must not shape the rest of the monitor.
 - **Events.** The first contact sequence matters: clients send a command to interrupt a running machine and wait
   for `REGISTER_INFO` (0x31) then `STOPPED` (0x62) before the reply to their own command; `RESUMED` (0x63) on
   resume; `CHECKPOINT_INFO` (0x11) with the hit flag *before* the stop. We reproduce that order even though our
-  "stopped" is the C64 only.
+  "stopped" is the C64 only. `ADVANCE_INSTRUCTIONS` and `EXECUTE_UNTIL_RETURN` reply at once, then `RESUMED` if a
+  stop was announced, and `REGISTER_INFO` + `STOPPED` when the machine got there (§3) — VICE's order too: its
+  monitor closes after the reply and opens at the stop (monitor_binary.c:488-498).
 - **Banks.** `BANKS_AVAILABLE` is discoverable, so the C64 names (`default`/`cpu` = 0, `ram` 1, `rom` 2, `io` 3,
   `cart` 4) stay as clients expect them, and the Ultimate's own views (REU, the cartridge slot) can be extra named
   banks. This is the one place where the two designs fit without argument.

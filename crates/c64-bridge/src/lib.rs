@@ -18,6 +18,7 @@ mod dbg_run;
 mod drive;
 mod engine_tap;
 mod hwlog;
+mod monstop;
 pub mod iec_proc;
 mod keys;
 mod reu;
@@ -59,6 +60,7 @@ use slot::{PhysicalCart, Slot, SlotHandle};
 pub use board::{check_board_ring, BoardCheck, BOARD_MAX_ENTRIES, BOARD_NODE};
 pub use ring::{BoardDumpInfo, Mode as RingMode, Ring, UE2_NODE};
 pub use slot::FlashDecode;
+pub use monstop::{MonitorHit, MonitorStop};
 
 /// S41 §5: the cartridge in the physical expansion port, on its way from one core to the next.
 pub struct SlotCart(PhysicalCart);
@@ -296,6 +298,8 @@ pub struct Trx64Backend {
     checkpoint_exec: Option<Box<[u8; 0x1_0000]>>,
     /// The address of the checkpoint the last run stopped at, waiting to be picked up.
     checkpoint_hit: Option<u16>,
+    /// S23 §3: the monitor's stop in a free run (monstop.rs).
+    mon: monstop::MonState,
     /// Ultimate Audio: UE2's own block, shared with the port device TRX64 holds (sampler.rs, S16).
     sampler: sampler::SamplerHandle,
     /// S32: the core's paddle registers 0x32-0x37 as last written.
@@ -421,6 +425,7 @@ impl Trx64Backend {
             checkpoint_watch: None,
             checkpoint_exec: None,
             checkpoint_hit: None,
+            mon: monstop::MonState::default(),
             sampler,
             paddles: [0; 6],
             iec,
@@ -635,24 +640,34 @@ impl Trx64Backend {
         // for the firmware to handle the event ([`UCI_EVENT_WAIT`]).
         let uci = self.m.uci().is_some_and(|u| u.status().enabled);
         // A debugger's checkpoints need the same door: the watch table gates which accesses reach the observer,
-        // and the observer is the only hook that can end a run (S23 §8).
-        let watching = !self.checkpoints.is_empty();
+        // and the observer is the only hook that can end a run (S23 §8). So does the monitor's stop at an address.
+        let watching = !self.checkpoints.is_empty() || self.mon_watching();
+        // S23 §3: the monitor's stop after a count of instructions or cycles ends the runs there (monstop.rs); without
+        // one the cap is none and the target is the slice's.
+        let (cap, target) = (self.mon_cap(), self.mon_target(target));
         if self.m.cartridge.is_none() && !uci && !watching {
             // W4-SID: the SID tap records the CPU's SID writes with their cycle in every run.
             let clk = self.m.c64_core.clk;
-            self.run_obs(target - clk, u64::MAX, false, Watch::None, &mut sid::SidTap);
+            self.run_obs(target.saturating_sub(clk), cap, false, Watch::None, &mut sid::SidTap);
+            self.mon_check();
             return;
         }
         if self.m.cartridge.is_none() {
             let clk = self.m.c64_core.clk;
             let events = self.uci_events();
-            self.run_watched(target.saturating_sub(clk).max(1));
+            self.run_watched(target.saturating_sub(clk).max(1), cap);
+            self.mon_check();
             self.wait_for_uci(events);
             return;
         }
         loop {
             let clk = self.m.c64_core.clk;
-            if clk >= target || self.uci_wait.is_some() || self.slot.view().cart_reset_pending() || self.dbg.held {
+            if clk >= target
+                || self.uci_wait.is_some()
+                || self.slot.view().cart_reset_pending()
+                || self.dbg.held
+                || self.mon_held()
+            {
                 break;
             }
             let events = self.uci_events();
@@ -660,10 +675,12 @@ impl Trx64Backend {
             let cart = &self.cart;
             let hints = self.slot.with(|s| s.run_hints(cart, clk));
             if hints == RunHints::default() {
+                // The monitor's stop at an address needs the exec table here as well; its count goes down per run.
+                let (exec, cap) = (self.mon_watching(), self.mon_cap());
                 if uci {
-                    self.run_obs(target - clk, u64::MAX, false, Watch::Uci, &mut UciObserver::default());
+                    self.run_obs(target - clk, cap, exec, Watch::Uci, &mut UciObserver::default());
                 } else {
-                    self.run_obs(target - clk, u64::MAX, false, Watch::None, &mut sid::SidTap);
+                    self.run_obs(target - clk, cap, exec, Watch::None, &mut sid::SidTap);
                 }
             } else {
                 // freezer.vhd switches the cart in after the three stack pushes, before the vector fetch.
@@ -672,7 +689,7 @@ impl Trx64Backend {
                     self.cart_changed();
                 }
                 let end = hints.deadline.map_or(target, |d| d.min(target));
-                let max = if hints.freeze_pending { 1 } else { u64::MAX };
+                let max = if hints.freeze_pending { 1 } else { u64::MAX }.min(self.mon_cap());
                 let mut obs = CartObserver {
                     cart: self.cart.clone(),
                     slot: self.slot.clone(),
@@ -697,6 +714,7 @@ impl Trx64Backend {
                     self.freeze_after_vector(vector);
                 }
             }
+            self.mon_check();
             let (cart, clk) = (&self.cart, self.m.c64_core.clk);
             self.slot.with(|s| s.set_clk(cart, clk));
             self.cart_changed();
@@ -739,7 +757,9 @@ impl Trx64Backend {
             let (inner, mine, retired) = (dobs.inner_halt, dobs.dbg_halt, dobs.retired);
             self.dbg_after(dobs);
             left = left.saturating_sub(retired.max(1));
-            let s23 = self.checkpoint_exec.as_ref().is_some_and(|w| w[usize::from(self.m.c64_core.reg_pc)] != 0);
+            let at = usize::from(self.m.c64_core.reg_pc);
+            let s23 = self.checkpoint_exec.as_ref().is_some_and(|w| w[at] != 0)
+                || (self.mon_watching() && self.mon.exec.as_ref().is_some_and(|w| w[at] != 0));
             match stop {
                 RunStop::Observer if inner || (!mine && exec && s23) => return stop,
                 RunStop::Observer | RunStop::CycleBudget | RunStop::Completed => {}
@@ -839,24 +859,30 @@ impl Trx64Backend {
         self.dbg.access_cache = Some((t, key));
     }
 
-    /// The exec table of a run: S23's exec checkpoints when `exec`, the debug block's boundaries when `dbg_exec`.
+    /// The exec table of a run: S23's exec checkpoints and the monitor's stop address when `exec`, the debug block's
+    /// boundaries when `dbg_exec`.
     fn dbg_exec_table(&mut self, exec: bool, dbg_exec: bool) {
         let s23 = self.checkpoint_exec.as_deref().filter(|_| exec);
+        let mon = self.mon.exec.as_deref().filter(|_| exec && self.mon_watching());
         let dbg = self.dbg.exec_table().filter(|_| dbg_exec);
         let key = (s23.map_or(0, |t| t.as_ptr() as usize), if dbg.is_some() { self.dbg.gen() + 1 } else { 0 });
-        if key == (0, 0) {
+        if key == (0, 0) && mon.is_none() {
             self.dbg.exec_cache = None;
             return;
         }
-        if self.dbg.exec_cache.as_ref().is_some_and(|(_, k)| *k == key) {
+        // The cache is keyed by the tables' addresses. A new stop's table can sit where the last one did, so with the
+        // monitor's stop the table is built fresh: a run to a stop is one run per slice, not a hot path.
+        if mon.is_none() && self.dbg.exec_cache.as_ref().is_some_and(|(_, k)| *k == key) {
             return;
         }
         let mut t = Box::new([0u8; 0x1_0000]);
-        for src in [s23, dbg].into_iter().flatten() {
+        for src in [s23, mon, dbg].into_iter().flatten() {
             for (b, &x) in t.iter_mut().zip(src.iter()) {
                 *b |= x;
             }
         }
+        // A table with the monitor's stop in it matches no key, so the first run after the stop builds anew.
+        let key = if mon.is_some() { (usize::MAX, u64::MAX) } else { key };
         self.dbg.exec_cache = Some((t, key));
     }
 
@@ -904,7 +930,7 @@ impl Trx64Backend {
         (self.tap.run_clk, self.tap.run_cycles, self.tap.in_run) = (start, self.tap.cycles, true);
         if self.dbg.held {
             // S39: the debugger's stop came in this slice; the machine stands until RUN or a step.
-        } else if self.stopped || self.reset_held {
+        } else if self.stopped || self.reset_held || self.mon_held() {
             self.run_held(target);
             // S39: a pause with the 6510 held stops at once (PAUSE_CB); the comparator and a cycle step at their count.
             self.dbg_boundary();
@@ -1112,9 +1138,9 @@ impl Trx64Backend {
 
     /// One run through the watch table: the UCI's control register, plus a debugger's checkpoints when there are
     /// any. The table is [`UCI_WATCH`] unless checkpoints widened it.
-    fn run_watched(&mut self, budget: u64) {
+    fn run_watched(&mut self, budget: u64, max: u64) {
         let mut obs = UciObserver { checkpoints: self.checkpoints.clone(), hit: None };
-        let stop = self.run_obs(budget, u64::MAX, true, Watch::Checkpoint, &mut obs);
+        let stop = self.run_obs(budget, max, true, Watch::Checkpoint, &mut obs);
         self.note_checkpoint(stop, obs.hit);
     }
 
@@ -1190,9 +1216,9 @@ impl Trx64Backend {
     }
 
     /// Spec 850 D7 — the hold TRX64 runs under. The reset line wins over C64_STOP: with CPU, CIAs and SID in reset
-    /// only the VIC is clocked (S14 §4).
+    /// only the VIC is clocked (S14 §4). The monitor's stop is C64_STOP's hold (monstop.rs).
     fn apply_hold(&mut self) {
-        self.m.set_hold(match (self.reset_held, self.stopped) {
+        self.m.set_hold(match (self.reset_held, self.stopped || self.mon_held()) {
             (true, _) => Some(Hold::Reset),
             (false, true) => Some(Hold::Cpu),
             (false, false) => None,
@@ -1383,11 +1409,7 @@ impl C64Backend for Trx64Backend {
 
     fn set_stopped(&mut self, stopped: bool) {
         self.stopped = stopped;
-        self.apply_hold();
-        // W4-DRIVE: drive A may stop with the C64.
-        for d in &mut self.drives {
-            d.update(&mut self.m, stopped, self.reset_held);
-        }
+        self.follow_stop();
     }
 
     fn set_ultimax(&mut self, on: bool) {

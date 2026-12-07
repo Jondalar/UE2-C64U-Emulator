@@ -407,8 +407,9 @@ impl Trx64Backend {
         self.m.cpu_history.set_enabled(on);
     }
 
-    /// For a run out of band (the monitor's steps): the per-instruction rings record whatever the C64 is held by,
-    /// unless they are off or turbo is engaged. The next slice arms them for the machine again.
+    /// For the monitor's `rstep` on a stopped C64: TRX64 undoes only from an armed ring, so the per-instruction rings
+    /// are armed whatever the C64 is held by, unless they are off or turbo is engaged. The next slice arms them for
+    /// the machine again.
     pub fn arm_rings_for_step(&mut self) {
         if self.ring.is_none() {
             return;
