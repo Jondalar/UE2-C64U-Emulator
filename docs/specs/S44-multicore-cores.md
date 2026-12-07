@@ -1,9 +1,11 @@
 # S44 — The MultiCore core application runs in ue2emu as any core, and the host app starts cores and takes them back
 
-**Status:** DONE (2026-11-07). S1-S6, S8-S10 and S12 pass in `cargo test`. S7 passes in `scripts/smoke-s44-cores.sh`
+**Status:** DONE (2026-11-07). S1-S6, S8-S10 and S12 pass in `cargo test`. S7 passed in `scripts/smoke-s44-cores.sh`
 and S11 in `scripts/smoke-s44-host.sh`, both with MultiCore's kit at 4b181c16f (coreapp with the `trx_io_caps` fix,
 the host app built with `HOSTAPP_EMU_FLASH`, vc20.cor and amiga1200.cor). Neither smoke is in `smoke-all.sh`: the
-kit is not in this repo.
+kit is not in this repo. 2026-12-07: both smokes rebuilt for MultiCore's current layout (each core with its own
+application, large cores; the core's facts from MultiCore's `tools/ue2emu_core.py`); the rebuilt ones have not run
+yet, they need MultiCore's kit.
 **Repo:** UE2 (u64-emulator). Hardware and software reference: TRX64U-MultiCore at ae84e44da:
 - `host/ultimate_sys.vhd:1454-1507`: the ICAP loader.
 - `coreapp/src/board.cc`, `hw.cc`, `start.cc`, `coreapp.cc`.
@@ -122,7 +124,8 @@ video = "1080p"
 
 **Which values a profile needs** is the core's business, not UE2's. A register that a core's application polls for a
 state the gateware sets (a "ready" or "held" bit) needs that value as `[ro]`, or the application waits. The
-MultiCore repo keeps the profiles of its cores; `docs/examples/core-amiga1200.toml` is the example here.
+MultiCore repo keeps the profiles of its cores (`cores/<core>/app/ue2emu.toml`); `docs/examples/core-amiga1200.toml`
+is the example here.
 
 ## §4 The ICAP loader (`--icap`)
 
@@ -248,8 +251,8 @@ Answers of the MultiCore session (2026-11-07):
   - **Address map:** a core whose manifest map is `gideon_bl4` sees DDR with CPU address bits 6:3 permuted
     (`cfw_map_off`: ours[3] = theirs[6], ours[6:4] = theirs[5:3]). UE2 permutes the RAM once at the IPROG into the
     core, so the core's CPU sees it linearly, and back at the IPROG out of it. `identity` needs nothing.
-- **Smoke:** host app → pick a .cor in the browser → coreapp up as that core → "Return to host menu" → host menu
-  back with the marker taken. One layer-2 start and one large start.
+- **Smoke:** host app → pick a .cor in the browser → the core's application up as that core → "Return to host
+  menu" → host menu back with the marker taken. Each .cor of the kit is one round, a DFX or a large one.
 
 Read for phase B (ae84e44da):
 - `host/bootrom/bootrom.c:372-379`: the boot ROM checks the magic first. It clears it, prints "Magic: <addr>" and
@@ -270,9 +273,9 @@ Read for phase B (ae84e44da):
 | S4 | A profile answers its ID, CAPS 0xC0, CAPS2/3 0; `[ro]` keeps its value; registers read back across page 0, 1 and E; GATE_CTRL is a core register; IRQ_EN and page 6 stay the host's; a reset restores the profile's values | `trx::tests::a_core_profile_answers_for_its_core` |
 | S5 | The ICAP loader as `core_swap` drives it: ID, decouple b1, no byte before the enable, count, rising enable clears it; off reads 0 | `misc::tests::icap_loader_as_core_swap_drives_it`, `icap_off_reads_zero` |
 | S6 | Profile files: keys, decimal and hex offsets, refusals (ID length, host offsets, beyond 0xFFFF, not a byte, unknown board or key); `--handover` goes over the profile; a monolith profile has no ICAP | `coreprofile::tests` |
-| S7 | coreapp (current build) runs as the A1200: "board: multicore (ICAP 0x7A, hand-over valid)", "AMIG amiga1200, cor /Usb0/cores/amiga1200.cor", the menu in the pixel layer at 480p, 720p and 1080p | `scripts/smoke-s44-cores.sh COREAPP` |
+| S7 | A core's own application runs as its core: the A1200 at four hand-over videos ("[core] board: multicore (ICAP 0x7A, hand-over valid)", identified as its `ue2emu_core.py` facts say, the menu in the pixel layer, a png), the A500 with its own application and profile, the A1200 not taken for the A500, the monolith board without ICAP and page | `scripts/smoke-s44-cores.sh KIT` |
 | S8 | The loader's events: one per decouple change; a partial's stream on the falling enable; FDRI data that looks like CMD IPROG is no command; the IPROG of `hw_return_to_host` / `cfw_iprog_seq` acts on the word, with the enable still up; a stream with an IPROG is no partial | `misc::tests::icap_events_iprog_partial_and_decouple` |
 | S9 | An event ends the slice after the store; `reconfigure` resets the devices and starts the CPU at the entry; the gideon_bl4 remap is `cfw_map_off` and keeps 0xFFF8-0xFFFF in place | `machine::tests::icap_events_end_the_slice_and_an_iprog_reconfigures` |
 | S10 | `.cor` manifests of both kinds (DFX: partial, large: bitstream, map, id); a file that is not a bundle is refused; no profile without `--core-dir` | `multicore::tests::manifests_of_both_kinds` |
-| S11 | Host app (`HOSTAPP_EMU_FLASH`) → a DFX .cor and a large .cor from the stick → coreapp up as that core → its hotkey (CTRL or C=+RUN/STOP, then RESTORE) → F8 "Return to host menu" → IPROG WBSTAR 0, the host app again with the marker taken ("marker 1"); without `--core-dir` the run halts | `scripts/smoke-s44-host.sh KIT` |
+| S11 | Host app (`HOSTAPP_EMU_FLASH`) → each .cor of the kit from the stick (a DFX partial by its SHA-256, a large core by IPROG and its boot magic) → its application up as that core → its menu hotkey with RESTORE (or the menu button) → F8 "Return to host menu" → IPROG WBSTAR 0, the host app again with the marker taken ("marker 1"); without `--core-dir` the run halts | `scripts/smoke-s44-host.sh KIT` |
 | S12 | A core without a C64 clears the VIC frame count: the TRX block's own frame starts follow (fails without the fix) | `machine::tests::a_core_without_the_c64_clears_the_vic_frame_count` |
