@@ -219,6 +219,12 @@ const CORE_CONFIG: &[Span] = &[
 ];
 
 /// Core config offsets (u64.h:104-154).
+const VIDEOFORMAT: u32 = 0x01;
+/// C64_VIDEOFORMAT's cycles-per-line bit: 65 cycles, the System Mode's 60 Hz family (NTSC, PAL-60).
+const VIDEOFORMAT_65: u8 = 0x20;
+/// C64_VIDEOFORMAT's bit 0, the NTSC colour carrier: with b5 it names the System Mode (mode_ctl.v `fmt_mode` =
+/// {b5 != b0, b0}), the family's second one (PAL-60, NTSC-50) where the two differ.
+const VIDEOFORMAT_NTSC: u8 = 0x01;
 const DMA_MEMONLY: u32 = 0x03;
 /// C64_SPEED_UPDATE, a strobe: a new core is not handed it (S41 §5).
 const SPEED_UPDATE: u32 = 0x2E;
@@ -1348,6 +1354,16 @@ impl C64Port {
         }
         // S43: C64_BUS_INTERNAL/EXTERNAL take effect at once while the machine is paused or in reset.
         self.trx_slot_publish();
+        // S45 §4: the MultiCore host's mode controller takes the System Mode from C64_VIDEOFORMAT (mode_ctl.v
+        // `fmt_mode`; `v60`: 65 cycles per line), and the mode request follows it.
+        if reg == VIDEOFORMAT {
+            if let Some(link) = &self.trx {
+                if let Some(m) = trx::lock(link).mode.as_mut() {
+                    let (v60, ntsc) = (val & VIDEOFORMAT_65 != 0, val & VIDEOFORMAT_NTSC != 0);
+                    m.set_system(v60, v60 != ntsc);
+                }
+            }
+        }
     }
 
     /// Which drive a window offset belongs to (0 = A, 1 = B) and the offset in its window.

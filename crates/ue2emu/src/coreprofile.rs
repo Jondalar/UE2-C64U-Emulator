@@ -5,11 +5,13 @@
 //! id = "AMIG"                 # the ID word at 0x101A0000
 //! caps = 0xC0                 # CAPS at 0x101A0004 [default 0xC0: the pixel layer, RGB565]
 //! board = "multicore"         # multicore: the ICAP loader answers 0x7A; monolith: it does not [default multicore]
+//! c64_type = true             # S45: the mode request holds the core to the System Mode's family [default false]
+//! mode_req = "amiga"          # S45: a large core's own copy of mode_req.v: host, c128, diag, amiga, scpu [default host]
+//! symbols = "coreapp.elf"     # phase B: the ELF the core runs, for symbols and fault hooks after a core start
 //! [regs]                      # reset values: writes read back, a reset restores these
 //! 0x0A0 = 0x01
 //! [ro]                        # read-only: these read their value whatever is written
 //! 0x00C = 0x18
-//! symbols = "coreapp.elf"     # phase B: the ELF the core runs, for symbols and fault hooks after a core start
 //! [handover]                  # the page at 0x03EFF000, the keys of --handover
 //! core = "amiga1200"
 //! id = "amiga1200"
@@ -22,6 +24,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use ue2_core::coreprof::{CoreBoard, CoreProfile, Handover};
+use ue2_core::devices::hdmi_mode::ModeReqKind;
 
 /// Reads and checks a profile file.
 pub fn load(path: &Path) -> Result<CoreProfile> {
@@ -40,8 +43,10 @@ fn parse(text: &str, stem: &str) -> Result<CoreProfile> {
 fn parse_in(text: &str, stem: &str, dir: &Path) -> Result<CoreProfile> {
     let doc: toml::Table = toml::from_str(text)?;
     for key in doc.keys() {
-        if !["name", "id", "caps", "board", "regs", "ro", "handover", "symbols"].contains(&key.as_str()) {
-            bail!("unknown key '{key}' (name, id, caps, board, regs, ro, handover, symbols)");
+        if !["name", "id", "caps", "board", "c64_type", "mode_req", "regs", "ro", "handover", "symbols"]
+            .contains(&key.as_str())
+        {
+            bail!("unknown key '{key}' (name, id, caps, board, c64_type, mode_req, regs, ro, handover, symbols)");
         }
     }
     let name = match doc.get("name") {
@@ -59,6 +64,13 @@ fn parse_in(text: &str, stem: &str, dir: &Path) -> Result<CoreProfile> {
             Some("monolith") => CoreBoard::Monolith,
             _ => bail!("board: \"multicore\" or \"monolith\""),
         };
+    }
+    if let Some(v) = doc.get("c64_type") {
+        p.c64_type = v.as_bool().context("c64_type: true or false")?;
+    }
+    if let Some(v) = doc.get("mode_req") {
+        let names = ModeReqKind::NAMES.map(|(n, _)| format!("\"{n}\"")).join(", ");
+        p.mode_req = v.as_str().and_then(ModeReqKind::parse).with_context(|| format!("mode_req: one of {names}"))?;
     }
     if let Some(v) = doc.get("symbols") {
         p.symbols = Some(dir.join(v.as_str().context("symbols: the path of the core application's ELF")?));
@@ -144,6 +156,10 @@ video = "720p"
         assert_eq!((p.regs.get(&0x0A0), p.regs.get(&0x0A1)), (Some(&1), Some(&2)));
         let h = p.handover.unwrap();
         assert_eq!((h.core_name.as_str(), h.video), ("amiga1200", 0x8000_0001));
+        assert!(!p.c64_type);
+        assert!(parse("id = \"C128\"\nc64_type = true", "c128").unwrap().c64_type);
+        assert_eq!(p.mode_req, ModeReqKind::Host);
+        assert_eq!(parse("id = \"SCPU\"\nmode_req = \"scpu\"", "c64scpu").unwrap().mode_req, ModeReqKind::Scpu);
     }
 
     #[test]
@@ -155,6 +171,9 @@ video = "720p"
         assert!(parse("id = \"AMIG\"\n[regs]\n0x0A0 = 256", "x").is_err());
         assert!(parse("id = \"AMIG\"\nboard = \"u64\"", "x").is_err());
         assert!(parse("id = \"AMIG\"\ncolour = 1", "x").is_err());
+        assert!(parse("id = \"AMIG\"\nc64_type = 1", "x").is_err(), "c64_type: a boolean");
+        assert!(parse("id = \"AMIG\"\nmode_req = \"a500\"", "x").is_err(), "mode_req: a copy UE2 knows");
+        assert!(parse("id = \"AMIG\"\nmode_req = 4", "x").is_err());
     }
 
     #[test]

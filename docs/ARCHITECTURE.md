@@ -295,7 +295,7 @@ flowchart LR
 | [S42](specs/S42-esp32-rocker-events.md) | The ESP32's rocker events over the WiFi UART | — |
 | [S43](specs/S43-trx-resid8-drive-slot.md) | The TRX bitstream's reSID8 control, 1541-only drives, the slot block | — |
 | [S44](specs/S44-multicore-cores.md) | MultiCore: the core application as any core, the host app's core starts | — |
-| [S45](specs/S45-multicore-video.md) | The MultiCore host's video: HDMI modes, the mode request, the scaled pixel layer, `--screen` | — |
+| [S45](specs/S45-multicore-video.md) | The MultiCore host's video: HDMI modes, the mode request, the scaled pixel layer, `--screen`, `--edid` | — |
 | [S46](specs/S46-multicore-txu.md) | MultiCore update packages (.txu): `run --firmware X.txu`, `install --update X.txu`, the FPGA table | — |
 | [S47](specs/S47-c64u-flash-install.md) | The C64U's flash: W25Q128JV model, `--flash-chip`, the board model's FPGA type, `install --caps/--board` | — |
 
@@ -375,10 +375,10 @@ The devices, by module:
 |---|---|---|---|
 | `itu.rs` | `0x10000000-0x100000FF` | ITU register view on `IrqState`, ITU_TIMER, IRQ timer, ms timer, capability word, menu button, UART to the console | [S03](specs/S03-itu-uart.md), [fixes.md](status/fixes.md) §4 |
 | `board.rs` | U2PIO `0x10100000` (with the MDIO PHY), DDR2 PHY, CLOCKMEAS, audio mixer `0x10100500`, LED strip, Blingboard, MMCM `0x10200000` | T0 latches and constants, BOARDREV 0xB8. The mixer window moves to `C64Port` with S17 | [S04](specs/S04-board-t0.md), [S17](specs/S17-ultisid.md) §2.5 |
-| `i2c.rs` | `0x10100700` | I2C master; an EDID EEPROM on channel 0 (1080p60 HDMI, or with `--screen` a monitor offering one mode, or none); other addresses ACK and read 0xFF | [fixes.md](status/fixes.md) §5, [S45](specs/S45-multicore-video.md) |
+| `i2c.rs` | `0x10100700` | I2C master; an EDID EEPROM on channel 0 (1080p60 HDMI, or with `--screen` a monitor offering one mode, or none, or with `--edid` a given EDID); other addresses ACK and read 0xFF | [fixes.md](status/fixes.md) §5, [S45](specs/S45-multicore-video.md) |
 | `u64io.rs` | `0x10100400` | Keyboard matrix scan, U64II_KEYB_JOY (the selected port's lines, S36), HDMI HPD (low with `--screen none`, S45), CART_DETECT, U64_RESTORE_REG (RESTORE held, S44) | [S07](specs/S07-overlay-u64io-render.md), [S36](specs/S36-joystick.md) |
-| `overlay.rs` | `0x10140000-0x1014FFFF` | Chargen registers, screen and colour RAM, palette, `snapshot`; in a MultiCore run the mode request at 0x4F00-0x4F09 | [S07](specs/S07-overlay-u64io-render.md), [S45](specs/S45-multicore-video.md) |
-| `hdmi_mode.rs` | — | The MultiCore host's HDMI rows (hdmi_modes.vh) and its mode request (mode_req.v), kept in the TRX block's link | [S45](specs/S45-multicore-video.md) |
+| `overlay.rs` | `0x10140000-0x1014FFFF` | Chargen registers, screen and colour RAM, palette, `snapshot`; in a MultiCore run the mode request and the A/V register at 0x4F00-0x4F0C (the host's, or a large core's copy) | [S07](specs/S07-overlay-u64io-render.md), [S45](specs/S45-multicore-video.md) |
+| `hdmi_mode.rs` | — | The MultiCore host's HDMI rows (hdmi_modes.vh) and its mode request (mode_req.v), and the large cores' copies of both (c128, diag, amiga, c64scpu), kept in the TRX block's link | [S45](specs/S45-multicore-video.md) |
 | `flash.rs` | `0x10060200` | SPI NOR, 16 MiB, persistent image: the S25FL128L, or the C64U's W25Q128JV with its status registers and block protection (`FlashChip`, S47); overlay-UI seed and `--settings` records in the chip's config pages (S21), replaceable unique ID | [S06](specs/S06-spi-flash.md), [S47](specs/S47-c64u-flash-install.md), [storage.md](status/storage.md) |
 | `sdcard.rs` | `0x10060000` | SDHC in SPI mode on an image | [S09](specs/S09-sd-card.md), [storage.md](status/storage.md) |
 | `misc.rs` | RTC `0x10060100`, TRACE, RTC timer `0x10060400` (host UTC), GCR codec `0x10060500`, ICAP `0x10060600`, audio select `0x10060700` | T0; with `--icap` the ICAP loader: ID 0x7A, the core-swap port, Xilinx packets read for decouple, partial streams and IPROG (`IcapEvent`) | [S04](specs/S04-board-t0.md), [S44](specs/S44-multicore-cores.md) |

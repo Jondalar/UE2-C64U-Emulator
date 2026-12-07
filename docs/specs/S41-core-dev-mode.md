@@ -150,7 +150,8 @@ The host side keeps running: RISC-V, USB, SD, flash, Ethernet/UDP, overlay, HDMI
 - **At run time:** the control commands `core absent` and `core present` swap the core while the app runs.
   `core present` brings the core back from power-up (a fresh core image), as a reconfiguration would: a new TRX64
   backend, a fresh TRX block and GCR codec, handed the host's registers as they stand (held in reset unless the app
-  released it); the UCI block and the host's pages 1, 2, 4 and 5 as they were.
+  released it); the UCI block and the host's pages 1, 2, 4 and 5 as they were. In a MultiCore run the host's mode
+  request, kept in the TRX block's link, is the host's and keeps its state too (S45 §4).
   `--absent core` at start is the same as `core absent` before the first instruction.
 - **Ring:** goes with the core. A swap ends the ring (S38).
 - **Check:** `smoke-core-swap.sh` swaps the core while the RC1 app runs. The app's swap handling is logged.

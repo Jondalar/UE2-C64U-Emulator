@@ -101,6 +101,8 @@ pub enum Screen {
     Hdmi1080p60,
     /// An HDMI monitor that offers the MultiCore host's row only ([`screen_edid`]).
     Row(u8),
+    /// A monitor with the EDID of `--edid`'s file ([`Screen::from_edid`]).
+    Edid([u8; 256]),
     /// No monitor: the hot-plug line is low and nobody answers at 0xA0.
     None,
 }
@@ -129,11 +131,23 @@ impl Screen {
         Ok(Screen::Row(row))
     }
 
+    /// `--edid`: a monitor that answers with these bytes, one EDID block (128 bytes; the second block reads 0xFF) or
+    /// two (256). They are served as they are: header and checksums are not checked, so a faulty EDID can be tried.
+    pub fn from_edid(bytes: &[u8]) -> Result<Screen, String> {
+        let mut edid = [0xFF; 256];
+        match bytes.len() {
+            128 | 256 => edid[..bytes.len()].copy_from_slice(bytes),
+            n => return Err(format!("--edid: {n} bytes; an EDID file has 128 (one block) or 256 (two blocks)")),
+        }
+        Ok(Screen::Edid(edid))
+    }
+
     /// The monitor's EDID (both blocks), None without one.
     pub fn edid(self) -> Option<[u8; 256]> {
         match self {
             Screen::Hdmi1080p60 => Some(EDID),
             Screen::Row(m) => hdmi_mode::row_of(m).map(|r| screen_edid(&r)),
+            Screen::Edid(b) => Some(b),
             Screen::None => None,
         }
     }
@@ -571,6 +585,26 @@ mod tests {
     }
 
     /// S45 §7: without a monitor nobody answers on the HDMI bus, through a reset too.
+    #[test]
+    fn s45_an_edid_file_is_served_as_it_is() {
+        let mut one = [0u8; 128];
+        one[..8].copy_from_slice(&[0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00]);
+        one[127] = 0x5A;
+        let s = Screen::from_edid(&one).unwrap();
+        let e = s.edid().unwrap();
+        assert_eq!((&e[..128], e[128], e[255], s.plugged()), (&one[..], 0xFF, 0xFF, true));
+        let two: Vec<u8> = (0..=255).collect();
+        assert_eq!(Screen::from_edid(&two).unwrap().edid().unwrap().to_vec(), two);
+        for n in [0, 127, 129, 384] {
+            assert!(Screen::from_edid(&vec![0; n]).is_err(), "{n} bytes");
+        }
+        let mut cfg = crate::devices::board::rig::cfg();
+        cfg.screen = s;
+        let mut rig = Rig::with_cfg(install, &cfg);
+        assert_eq!(read_block(&mut rig, 0xA0, 0x00, 128), Some(one.to_vec()));
+        assert_eq!(read_block(&mut rig, 0xA0, 0x80, 2), Some(vec![0xFF, 0xFF]));
+    }
+
     #[test]
     fn s45_no_screen_reads_ff() {
         let rig_with = |screen| {

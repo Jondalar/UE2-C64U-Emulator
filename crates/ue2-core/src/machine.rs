@@ -883,7 +883,12 @@ impl Machine {
         snap.trx = self.bus.io.get::<devices::trx::Trx>().and_then(|trx| {
             let (layer, paused) = (trx.layer(&self.bus.ram), trx.paused());
             let backend = self.bus.io.get::<C64Port>().and_then(C64Port::backend);
-            let text = trx.text().zip(backend).map(|((view, opaque), c64)| devices::trx::text_layer(view, opaque, c64));
+            // S45 §4: c64scpu's c64_text.v places the text by hm_geom, drawn only where that is the host's geometry.
+            let text = trx
+                .text()
+                .filter(|_| trx.hosts_geometry())
+                .zip(backend)
+                .map(|((view, opaque), c64)| devices::trx::text_layer(view, opaque, c64));
             // The TRX bitstream always outputs its frame (1080p, or the MultiCore host's mode), layer or not.
             Some(TrxOutput { layer, paused, text, mode: trx.mode() })
         });
@@ -1186,8 +1191,9 @@ impl Machine {
     }
 
     /// §5 `core present`: a fresh core image from power-up, as a reconfiguration loads it: the core's windows answer
-    /// again, every register of the C64 port, the TRX block and the GCR codec at its power-on value, `backend` (a new
-    /// C64, or None for none) attached now. Blocks absent from the bitstream stay absent in the new core.
+    /// again, every register of the C64 port, the TRX block and the GCR codec at its power-on value (the MultiCore
+    /// host's mode request excepted, which is the host's: S45 §4), `backend` (a new C64, or None for none) attached
+    /// now. Blocks absent from the bitstream stay absent in the new core.
     pub fn core_present(&mut self, backend: Option<Box<dyn C64Backend>>) -> Result<String, String> {
         if !self.core_is_absent() {
             return Err("core present: the core is present".into());
@@ -1201,7 +1207,7 @@ impl Machine {
         let cart_detect = self.bus.io.get::<U64Io>().map(|io| io.cart_detect.clone());
         let (io, irq, ram) = (&mut self.bus.io, &mut self.bus.irq, &self.bus.ram);
         if let Some(trx) = io.get_mut::<devices::trx::Trx>() {
-            IoDevice::reset(trx);
+            trx.reset_for_swap();
             trx.set_apply_absent(apply_absent);
             trx.set_core_absent(false, now, irq);
         }
@@ -1982,6 +1988,32 @@ mod tests {
         let old = crate::c64host::mock::Mock::default();
         m.attach_c64(Box::new(old.clone()));
         (m, old)
+    }
+
+    /// S45 T20: a core swap (S41's core absent and present) keeps the MultiCore host's mode request, which sits in the
+    /// host's static part; an IPROG, a new bitstream, starts it over.
+    #[test]
+    fn a_core_swap_keeps_the_hosts_mode_request() {
+        let mut config = cfg();
+        (config.trx_io, config.icap) = (TrxIo::On, true);
+        config.absent = AbsentConfig::parse(Some("sampler"), None, true).unwrap();
+        let mut bus = SystemBus::new();
+        devices::install_all(&mut bus.io, &config);
+        let mut m = Machine::from_parts(config, bus, 0x30000, Symbols::empty());
+        m.start_absent();
+        m.attach_c64(Box::new(crate::c64host::mock::Mock::default()));
+        const MODE: u32 = devices::overlay::BASE + 0x4F00;
+        rv32::Bus::write8(&mut m.bus, MODE, 6);
+        rv32::Bus::write8(&mut m.bus, MODE + 0x0A, 0x22);
+        let state = |m: &mut Machine| [7, 8, 0x0A].map(|o| rv32::Bus::read8(&mut m.bus, MODE + o));
+        assert_eq!(state(&mut m), [6, 1, 0x22]);
+        m.core_absent().unwrap();
+        m.take_c64_backend();
+        m.core_present(None).unwrap();
+        assert_eq!(state(&mut m), [6, 1, 0x22], "the host's mode request is not the core's");
+        assert_eq!(m.bus.io.get::<devices::trx::Trx>().unwrap().mode().map(|t| t.vact), Some(480));
+        m.reconfigure(0x30000);
+        assert_eq!(state(&mut m), [2, 0, 0x01], "an IPROG: a new bitstream");
     }
 
     /// S44 phase B: a store to the ICAP loader that raises an event ends the slice right after it; `reconfigure`

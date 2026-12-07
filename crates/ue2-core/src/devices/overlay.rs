@@ -11,7 +11,7 @@
 //! | 0x4000-0x401D | HDMI timing `t_video_timing_regs` (u64.h:172-203) | stored, reads 0 (write-only in firmware, hdmi_scan.cc:6-30) |
 //! | 0x5000-0x503F | HDMI palette 16 × {R,G,B,pad} | RAM (u64_config.cc:2733-2739, :2752-2755) |
 //! | 0x8000-0x8003 | VIC cropper offset_x, offset_y, size_x/2, size_y/2 | stored, reads 0 (hdmi_scan.cc:45-60) |
-//! | 0x4F00-0x4F09 | S45: the MultiCore host's mode request (mode_req.v) | with `--icap` or `--core` only |
+//! | 0x4F00-0x4F0C | S45: the MultiCore host's mode request and A/V port register (mode_req.v), or a large core's copy | with `--icap` or `--core` only |
 //!
 //! Everything else in the window reads 0 and ignores writes. No interrupts (05 §Interrupts).
 
@@ -67,8 +67,8 @@ pub struct Overlay {
     pub hdmi: [u8; HDMI_REGS],
     /// VIC cropper 0x10148000..
     pub cropper: [u8; CROPPER_REGS],
-    /// S45: the MultiCore host's mode request at 0x4F00-0x4F09, kept in the TRX block's link; None on Gideon's and
-    /// TRX64's.
+    /// S45: the MultiCore host's mode request (or a large core's copy) at 0x4F00-0x4F0C, kept in the TRX block's link;
+    /// None on Gideon's and TRX64's.
     pub mode_link: Option<trx::Link>,
 }
 

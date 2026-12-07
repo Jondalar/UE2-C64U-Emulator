@@ -86,6 +86,8 @@ name = "amiga1200"          # for the log; default: the file's name
 id = "AMIG"                 # the ID word at 0x101A0000-03, four printable characters
 caps = 0xC0                 # CAPS at +0x004 [default 0xC0: b6 pixel layer, b7 RGB565]
 board = "multicore"         # multicore: the ICAP loader is there (§4); monolith: it is not [default multicore]
+c64_type = false            # S45 §4: true = the mode request takes the core as a C64-type one [default false]
+mode_req = "amiga"          # S45 §4: a large core's own copy of mode_req.v: host, c128, diag, amiga, scpu [default host]
 [regs]                      # reset values: writes read back, a reset of the block restores these
 0x0A0 = 0x01
 [ro]                        # read-only: reads give this value, writes are dropped
