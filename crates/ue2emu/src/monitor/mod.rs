@@ -439,16 +439,18 @@ pub fn halt_c64(m: &mut Machine, state: &mut State, halted: bool) {
     }
 }
 
-/// `n` instructions, `over` running a `JSR` to its return address.
+/// `n` instructions, `over` running a `JSR` to its return address: armed, and the machine runs to the stop. The
+/// VICE port hears it from `run::poll` (owner `Vice`).
 pub fn step_c64(m: &mut Machine, state: &mut State, n: u64, over: bool) -> Result<(), String> {
     let mut host = Host::new(m, state).ok_or("this machine has no C64")?;
-    run::step(&mut host, n, over).map(|_| ())
+    run::start_vice_step(&mut host, n, over)
 }
 
-/// Run until the current subroutine returns: the address under the stack pointer is where it goes.
+/// Run until the current subroutine returns: the address under the stack pointer is where it goes. Armed like
+/// [`step_c64`].
 pub fn c64_until_return(m: &mut Machine, state: &mut State) -> Result<(), String> {
     let mut host = Host::new(m, state).ok_or("this machine has no C64")?;
-    run::until_return(&mut host)
+    run::start_vice_return(&mut host)
 }
 
 /// `KEYBOARD_FEED`, as VICE's own `kbdbuf_feed` does it: into the KERNAL's keyboard buffer at $0277, with the
@@ -482,18 +484,18 @@ pub fn take_c64_checkpoint_hit(m: &mut Machine) -> Option<u16> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
     use ue2_core::bus::SystemBus;
     use ue2_core::devices::c64;
-    use ue2_core::machine::MachineConfig;
+    use ue2_core::machine::{MachineConfig, RunExit};
     use ue2_core::symbols::Symbols;
 
     use super::*;
 
     /// A machine with the C64 port installed and a TRX64 backend attached, as `runner::attach_trx64` builds it.
-    fn machine() -> Machine {
+    pub(crate) fn machine() -> Machine {
         let cfg = MachineConfig::new(PathBuf::new(), PathBuf::new());
         let mut bus = SystemBus::new();
         c64::install(&mut bus.io, &cfg);
@@ -502,6 +504,34 @@ mod tests {
         let mut m = Machine::from_parts(cfg, bus, 0x30000, Symbols::empty());
         m.attach_c64(Box::new(Trx64Backend::new(Path::new("/nonexistent"))));
         m
+    }
+
+    /// [`machine`] with a firmware that runs: one `j .` at the entry, so `Machine::run` moves the clock and the port
+    /// drives the C64 as in any run. (Without it the firmware faults at its first instruction, which the `config`
+    /// tests rely on.)
+    pub(crate) fn running() -> Machine {
+        let mut m = machine();
+        m.bus.ram[0x30000..0x30004].copy_from_slice(&0x0000_006f_u32.to_le_bytes()); // jal x0, 0
+        m
+    }
+
+    /// A line as the run loop serves it (`runner::MonitorState::serve`): one that runs the C64 to a stop answers
+    /// when the stop holds, and until then the machine runs, firmware and C64 together.
+    fn serve(m: &mut Machine, s: &mut MonitorSession, st: &mut State, line: &str) -> Result<String, String> {
+        let answer = exec(m, s, st, line)?;
+        if !run::take_started(st) {
+            return Ok(answer);
+        }
+        for _ in 0..1_000_000 {
+            if let RunExit::Halted(why) = m.run(1_000) {
+                panic!("{line}: the firmware stub halted: {why}");
+            }
+            if let Some((owner, answer)) = run::poll(m, st) {
+                assert_eq!(owner, run::Owner::Line, "{line}");
+                return answer;
+            }
+        }
+        panic!("{line}: the run never answered");
     }
 
     /// S23 §9.2: the library's verbs answer against our host, on the machine's own C64.
@@ -870,7 +900,7 @@ mod tests {
     /// S23 M3: the run-control verbs in TRX64's spelling answer on the C64 while the library does not carry them.
     #[test]
     fn the_trx64_spelled_run_verbs_answer_on_the_c64() {
-        let mut m = machine();
+        let mut m = running();
         let mut s = MonitorSession::new();
         let mut st = State::default();
         let run = |m: &mut Machine, st: &mut State, l: &str| {
@@ -887,10 +917,23 @@ mod tests {
             0xc000,
             "`g addr` sets the PC before it lets go"
         );
-        assert!(run(&mut m, &mut st, "z").contains("instruction(s)"));
-        assert!(run(&mut m, &mut st, "step 3").contains("3 instruction(s)"));
-        assert!(run(&mut m, &mut st, "n").contains("instruction(s)"));
-        assert!(run(&mut m, &mut st, "ret").contains("c64  "));
+        // c000 JSR c010 / NOP / JSR c010 / NOP / JMP c008 ... c010 NOP / RTS. Each verb runs the machine to its stop
+        // and leaves the C64 stopped there.
+        run(&mut m, &mut st, "wr c000 20 10 c0 ea 20 10 c0 ea 4c 08 c0");
+        run(&mut m, &mut st, "wr c010 ea 60");
+        let mut go = |m: &mut Machine, l: &str| serve(m, &mut s, &mut st, l).unwrap_or_else(|e| panic!("{l}: {e}"));
+        let z = go(&mut m, "z");
+        assert!(z.contains("stopped at $c010") && z.contains("1 instruction(s)"), "into the JSR: {z}");
+        assert!(go(&mut m, "ret").contains("stopped at $c003"), "out of it, past the JSR");
+        assert!(go(&mut m, "n").contains("stopped at $c004"), "a NOP is one instruction");
+        let n = go(&mut m, "n");
+        assert!(n.contains("stopped at $c007") && n.contains("1 instruction(s)"), "over the JSR as one: {n}");
+        let step = go(&mut m, "step 3");
+        assert!(step.contains("stopped at $c008") && step.contains("3 instruction(s)"), "{step}");
+        assert!(go(&mut m, "until c008").ends_with("pc\n"), "already there: at once");
+        let c64_step = go(&mut m, "c64 step 2");
+        assert!(c64_step.contains("stopped at $c008") && c64_step.contains("2 instruction(s)"), "{c64_step}");
+        assert!(go(&mut m, "z").contains("stopped"), "a step from a stopped C64 stops it again");
 
         assert!(exec(&mut m, &mut s, &mut st, "g zz").unwrap_err().contains("not an address"));
         assert!(exec(&mut m, &mut s, &mut st, "until").unwrap_err().contains("usage"));
@@ -902,7 +945,7 @@ mod tests {
     /// The host trait's own run control, which the library's verbs call once TRX64 has moved them.
     #[test]
     fn the_host_trait_can_halt_and_step_the_c64() {
-        let mut m = machine();
+        let mut m = running();
         let mut st = State::default();
         let mut host = Host::new(&mut m, &mut st).expect("a host");
 
@@ -919,21 +962,28 @@ mod tests {
         let stop = host.step(2, false).expect("step");
         assert_eq!(stop.reason, "step");
         assert_eq!(stop.steps.len(), 2, "one entry per retired instruction, for the library's flow tracker");
+        assert!(run::halted(&mut host), "a step leaves the C64 stopped where it ended");
+
+        // A bounded resume is the machine running to the stop, finished in the call.
+        match host.resume(trx64_monitor::RunUntil::Cycles(100)).expect("cycles") {
+            trx64_monitor::Resumption::Stopped(stop) => assert!(stop.reason.ends_with("cycles"), "{}", stop.reason),
+            other => panic!("a bounded resume stops: {other:?}"),
+        }
     }
 
-    /// `until` over an REU transfer: the out-of-band run has guest DDR lent like the port's own runs, so a fetch
-    /// brings the REU's bytes and a stash lands in DDR. Without the lease the fetch filled C64 memory with the REU's
-    /// floating bus and the stash was dropped (UltimateNewcomer's loader, 2026-12-06).
+    /// `until` over an REU transfer: the run is the port's own, with guest DDR lent, so a fetch brings the REU's
+    /// bytes and a stash lands in DDR. When `until` still ran TRX64's core on its own without the lease, the fetch
+    /// filled C64 memory with the REU's floating bus and the stash was dropped (UltimateNewcomer's loader, 2026-12-06).
     #[test]
     fn until_over_an_reu_transfer_moves_the_reus_bytes() {
         use ue2_core::c64host::C64Backend;
         /// `REU_MEMORY_BASE` (c64.h:14): the REU's RAM in guest DDR.
         const REU: usize = 0x0100_0000;
-        let mut m = machine();
+        let mut m = running();
         trx64(&mut m).unwrap().set_reu_enabled(true);
         m.bus.ram[REU..REU + 4].copy_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
         let (mut s, mut st) = (MonitorSession::new(), State::default());
-        let mut run = |m: &mut Machine, line: &str| exec(m, &mut s, &mut st, line).expect(line);
+        let mut run = |m: &mut Machine, line: &str| serve(m, &mut s, &mut st, line).expect(line);
 
         // REC registers $DF01 command, $DF02/03 C64 address, $DF04-06 REU address, $DF07/08 length.
         let reg = |r: u8, v: u8| [0xa9, v, 0x8d, r, 0xdf]; // LDA #v : STA $DFrr
@@ -959,13 +1009,81 @@ mod tests {
         assert_eq!(m.bus.ram[REU + 0x100..REU + 0x104], [0x11, 0x22, 0x33, 0x44], "the stash reached guest DDR");
     }
 
+    /// A run to a stop it does not reach ends three ways, and its line hears each: `c64 halt`, the firmware held,
+    /// and the machine's time running out. While it is on its way no other run starts.
+    #[test]
+    fn a_run_that_does_not_get_there_still_answers() {
+        let mut m = running();
+        let (mut s, mut st) = (MonitorSession::new(), State::default());
+        let mut line =
+            |m: &mut Machine, st: &mut State, l: &str| exec(m, &mut s, st, l).unwrap_or_else(|e| panic!("{l}: {e}"));
+        line(&mut m, &mut st, "wr c000 4c 00 c0"); // JMP $C000
+        line(&mut m, &mut st, "r pc=c000");
+        type Line<'a> = dyn FnMut(&mut Machine, &mut State, &str) -> String + 'a;
+        let on_its_way = |m: &mut Machine, st: &mut State, line: &mut Line| {
+            assert_eq!(line(m, st, "until c100"), "", "the answer comes when the run ends");
+            assert!(run::take_started(st));
+            m.run(10_000);
+            assert!(run::poll(m, st).is_none(), "still on its way");
+        };
+
+        on_its_way(&mut m, &mut st, &mut line);
+        assert!(line(&mut m, &mut st, "c64 halt").contains("c64  stopped"));
+        let (owner, answer) = run::poll(&mut m, &mut st).expect("ended by the halt");
+        assert_eq!(owner, run::Owner::Line);
+        assert!(answer.unwrap().ends_with("halted\n"));
+
+        on_its_way(&mut m, &mut st, &mut line);
+        line(&mut m, &mut st, "fw halt");
+        let answer = run::poll(&mut m, &mut st).expect("ended by the firmware's stop").1.unwrap();
+        assert!(answer.contains("stopped at $c00") && answer.ends_with("the firmware is held\n"), "{answer}");
+        assert!(exec(&mut m, &mut MonitorSession::new(), &mut st, "z").unwrap_err().contains("`fw go` first"));
+        line(&mut m, &mut st, "fw go");
+
+        on_its_way(&mut m, &mut st, &mut line);
+        assert!(exec(&mut m, &mut MonitorSession::new(), &mut st, "z").unwrap_err().contains("already running"));
+        let answer = loop {
+            m.run(100_000);
+            if let Some((_, answer)) = run::poll(&mut m, &mut st) {
+                break answer.unwrap();
+            }
+        };
+        assert!(answer.contains("c64  stopped") && answer.ends_with("budget\n"), "{answer}");
+        assert!(m.now_ms() >= 30_000, "after the machine's own 30 s");
+    }
+
+    /// `c64 reset` gives the pulse as the firmware gives it (c64.cc:615-623): the line held while the machine runs
+    /// 100 µs. A run on its way ends with it, and a held firmware has no time to give the pulse in.
+    #[test]
+    fn a_reset_is_a_pulse_in_the_machines_time() {
+        let mut m = running();
+        let (mut s, mut st) = (MonitorSession::new(), State::default());
+        let mut line = |m: &mut Machine, st: &mut State, l: &str| exec(m, &mut s, st, l);
+        line(&mut m, &mut st, "wr c000 4c 00 c0").unwrap(); // JMP $C000
+        line(&mut m, &mut st, "r pc=c000").unwrap();
+        assert_eq!(line(&mut m, &mut st, "until c100").unwrap(), "");
+        assert!(run::take_started(&mut st));
+
+        let before = m.bus.now;
+        line(&mut m, &mut st, "c64 reset").expect("reset");
+        assert!(m.bus.now >= before + ue2_core::time::CLOCK_HZ / 10_000, "the machine ran with the line held");
+        assert_eq!(peek8(&m.bus, 0x1004_0000) & 0x04, 0, "released through C64_MODE");
+        assert_ne!(trx64(&mut m).unwrap().trx64().c64_core.reg_pc, 0xc000, "the 6510 took its reset vector");
+        let (owner, answer) = run::poll(&mut m, &mut st).expect("the run ended with the reset");
+        assert_eq!(owner, run::Owner::Line);
+        assert!(answer.unwrap().ends_with("reset\n"));
+
+        line(&mut m, &mut st, "fw halt").unwrap();
+        assert!(line(&mut m, &mut st, "c64 reset").unwrap_err().contains("`fw go` first"));
+    }
+
     /// `r a= x= y= sp=` hold over a step: the library writes them into the core the run executes (`c64_core`), not
     /// only into `cpu6510`, which the run copies back over (TRX64 v0.14.8; with v0.14.7 only `pc=` held).
     #[test]
     fn register_edits_hold_over_a_step() {
-        let mut m = machine();
+        let mut m = running();
         let (mut s, mut st) = (MonitorSession::new(), State::default());
-        let mut run = |m: &mut Machine, line: &str| exec(m, &mut s, &mut st, line).expect(line);
+        let mut run = |m: &mut Machine, line: &str| serve(m, &mut s, &mut st, line).expect(line);
         run(&mut m, "wr c000 ea ea"); // NOP NOP
         run(&mut m, "r pc=c000 a=12 x=34 y=56 sp=f0");
         run(&mut m, "step");

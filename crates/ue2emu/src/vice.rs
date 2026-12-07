@@ -537,10 +537,11 @@ impl ViceServer {
         }
         let over = body[0] != 0;
         let count = u16::from_le_bytes([body[1], body[2]]);
+        // The machine runs to the stop (S23 §3); `STOPPED` comes from the run loop when it holds (`run_stopped`).
         match monitor::step_c64(machine, state, u64::from(count.max(1)), over) {
             Ok(()) => {
                 self.send(id, resp::ADVANCE_INSTRUCTIONS, err::OK, &[]);
-                self.announce_stop(machine, state);
+                self.announce_resume(machine, state);
             }
             Err(_) => self.error(id, err::CMD_FAILURE),
         }
@@ -550,7 +551,7 @@ impl ViceServer {
         match monitor::c64_until_return(machine, state) {
             Ok(()) => {
                 self.send(id, resp::EXECUTE_UNTIL_RETURN, err::OK, &[]);
-                self.announce_stop(machine, state);
+                self.announce_resume(machine, state);
             }
             Err(_) => self.error(id, err::CMD_FAILURE),
         }
@@ -583,6 +584,12 @@ impl ViceServer {
     }
 
     // ── events ───────────────────────────────────────────────────────────────────────
+
+    /// A run this port started (`ADVANCE_INSTRUCTIONS`, `EXECUTE_UNTIL_RETURN`) reached its stop or was ended: the
+    /// run loop hands it over after the slice, and the client hears `REGISTER_INFO` and `STOPPED`.
+    pub fn run_stopped(&mut self, machine: &mut Machine, state: &mut monitor::State) {
+        self.announce_stop(machine, state);
+    }
 
     /// The first-contact order clients wait for: `REGISTER_INFO`, then `STOPPED` (monitor_binary.c:489-493).
     fn announce_stop(&mut self, machine: &mut Machine, state: &mut monitor::State) {
@@ -735,6 +742,63 @@ mod tests {
         assert_eq!(memspace(0), Some(0), "the computer");
         assert_eq!(memspace(1), Some(1), "drive 8");
         assert_eq!(memspace(2), None, "this machine has no drive 9");
+    }
+
+    /// S23 §3: `ADVANCE_INSTRUCTIONS` is answered at once and the machine runs to the stop; `STOPPED` comes when
+    /// the run loop sees it hold, with the PC where it held.
+    #[test]
+    fn advance_answers_at_once_and_stops_when_the_machine_got_there() {
+        let mut m = crate::monitor::tests::running();
+        let mut st = monitor::State::default();
+        monitor::c64_write(&mut m, &mut st, 0xc000, &[0xea, 0xea, 0xea], "ram"); // NOP NOP NOP
+        monitor::set_c64_register(&mut m, &mut st, 0x03, 0xc000);
+
+        let mut server = ViceServer::bind("127.0.0.1:0".parse().unwrap()).expect("a port");
+        let mut client = TcpStream::connect(server.listener.local_addr().unwrap()).expect("connect");
+        let mut request = vec![STX, API_VERSION];
+        request.extend_from_slice(&3u32.to_le_bytes());
+        request.extend_from_slice(&1u32.to_le_bytes());
+        request.extend_from_slice(&[cmd::ADVANCE_INSTRUCTIONS, 0, 2, 0]); // not over, two instructions
+        client.write_all(&request).expect("send");
+
+        let mut stopped = false;
+        for _ in 0..10_000 {
+            server.poll(&mut m, &mut st);
+            m.run(1_000);
+            if let Some((owner, answer)) = monitor::run::poll(&mut m, &mut st) {
+                assert_eq!(owner, monitor::run::Owner::Vice);
+                assert!(answer.is_ok(), "{answer:?}");
+                server.run_stopped(&mut m, &mut st);
+                stopped = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(stopped, "the run reached its stop");
+
+        // The frames: response type at 6, error at 7, request id at 8..12, the body from 12.
+        client.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut frames = Vec::new();
+        let mut buf = Vec::new();
+        while !frames.iter().any(|(t, _, _): &(u8, u32, Vec<u8>)| *t == resp::STOPPED) {
+            let mut chunk = [0u8; 256];
+            let n = client.read(&mut chunk).expect("frames");
+            buf.extend_from_slice(&chunk[..n]);
+            while buf.len() >= 12 {
+                let len = u32::from_le_bytes([buf[2], buf[3], buf[4], buf[5]]) as usize;
+                if buf.len() < 12 + len {
+                    break;
+                }
+                let id = u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]);
+                frames.push((buf[6], id, buf[12..12 + len].to_vec()));
+                buf.drain(..12 + len);
+            }
+        }
+        let advance = frames.iter().position(|(t, id, _)| *t == resp::ADVANCE_INSTRUCTIONS && *id == 1);
+        let stop = frames.iter().position(|(t, _, _)| *t == resp::STOPPED).unwrap();
+        assert!(advance.is_some_and(|a| a < stop), "the answer first, the stop after it: {frames:?}");
+        assert_eq!(frames[stop].2, 0xc002u16.to_le_bytes(), "held after two instructions");
+        assert!(frames[..stop].iter().any(|(t, _, _)| *t == resp::REGISTER_INFO), "the registers before the stop");
     }
 
     /// The framing: a header that lies is not followed, and a stray byte does not desync the stream.

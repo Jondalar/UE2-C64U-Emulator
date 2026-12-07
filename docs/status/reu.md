@@ -42,8 +42,8 @@ implements it over guest DDR.
 - **The store is the lease, doubled.** TRX64 *holds* the store for the life of the device, while `C64Port` only
   *lends* guest DDR for the duration of one access (`C64Backend::lend_ddr`). A borrow cannot be held, so `ReuRam` is a
   second shared pointer cell of the same shape as `CartLogic::set_ddr`'s, updated on the very same lend. Every path
-  that runs the C64 — every cart/DMA/UCI/drive access, `C64Port::tick`, and the monitor's out-of-band runs through
-  `C64Port::with_ddr_lent` — lends first, so a transfer always has DDR under it. The monitor's runs did not until
+  that runs the C64 — every cart/DMA/UCI/drive access and `C64Port::tick`, which the monitor's bounded runs go
+  through as well (S23 §3) — lends first, so a transfer always has DDR under it. The monitor's runs did not until
   2026-12-06: `until` over a fetch filled C64 memory with the floating bus (docs/status/monitor.md).
 - **Nothing lent is not an error** (854 D3). Between those accesses the store has nothing behind it, and since
   TRX64 0.7.1 it can say so: `ExpansionRam::read` returns `Option<u8>`, and `ReuRam` answers `None` — "nothing backs

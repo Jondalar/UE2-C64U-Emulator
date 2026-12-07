@@ -92,14 +92,22 @@ has: `Hold::Cpu` in TRX64 is "DMA / freeze / C64_STOP", one mechanism, which the
 the state it wrote. Under that hold the VIC, CIAs, SID and drive 8 keep running, so a halted C64's cycle keeps
 advancing; only the 6510 stands.
 
-`status` gives both. On the host trait, `set_halted`, `resume` and `step` are implemented: the bounded resumes and
-`step` finish out of band, and `resume(Forever)` answers `Resumed` because this C64 is driven by the firmware —
-the stop arrives later through `on_stop`.
+`status` gives both. On the host trait, `set_halted`, `resume` and `step` are implemented: `resume(Forever)`
+answers `Resumed` because this C64 is driven by the firmware — the stop arrives later through `on_stop` — and the
+bounded forms run the machine inside the call until the stop holds.
 
-Out of band means TRX64's core with the firmware's clock standing, but with guest DDR lent through
-`C64Port::with_ddr_lent`, as for the port's own runs. The REU's RAM is guest DDR, and so are the cartridges' ROM and RAM
-and the voices' samples. Without the lease the REU's DMA read its floating bus: `until` over a loader's fetch filled
-the C64's zero page with one byte, and a stash was dropped (UltimateNewcomer, 2026-12-06).
+**A bounded run is the machine running** (S23 §3). `until`, `ret`, `n`, `step`/`z`, `c64 step` and VICE's
+`ADVANCE_INSTRUCTIONS`/`EXECUTE_UNTIL_RETURN` arm a stop in the bridge (`monstop.rs`: an address or a count) and let
+go of `C64_STOP`; then the machine runs as always — firmware and C64 together, through `run_cpu` with the cartridge
+observer, the UCI wait, the SID tap, the rings and guest DDR lent — and the bridge holds the 6510 at the boundary of
+the stop. The answer comes when it holds; afterwards the C64 stands there, stopped through `C64_STOP`. The
+firmware's clock moves with the run. A run that does not get there ends on `c64 halt`, `c64 reset`, a held
+firmware, a core change, or after 30 s of the machine's time (`budget`). `c64 reset` gives the firmware's own pulse,
+the line held for 100 µs of the machine's time.
+
+Up to 0.7.6 these verbs ran TRX64's core on their own with the firmware's clock standing: the cartridge observer, the
+UCI wait and the SID tap never saw them, and until 0.7.6 lent them guest DDR the REU's DMA read its floating bus
+(`until` over a loader's fetch filled the C64's zero page with one byte, UltimateNewcomer, 2026-12-06).
 
 **M4 works: the VICE binary monitor.** `--vice-monitor [ADDR]` (default `127.0.0.1:6502`, off unless asked for)
 serves the protocol C64 Studio, IceBro Lite, VS64, VS65 and the .NET bridge speak — `crates/ue2emu/src/vice.rs`,
@@ -166,7 +174,13 @@ library (`on_stop` has no caller yet).
 | `monitor cart` | `cartridge type 0x00 variant 0 none, not active`, `cart rom 0x03c00000, 4 MiB`, `reu on, 16 MB` from the `--settings` flash, `command intf on at 0xdf18, bus id 11` |
 | `monitor flash` / `sd` / `usb` | the image path and 11 config pages; a 64 MiB card; `port 1 storage in use` for the `--usb-dir` stick, the other ports empty |
 | `monitor c64 halt` on a booted 3.15 | `c64  stopped at $f04a` — read back out of `C64_STOP`, and the cycle keeps advancing because only the 6510 is held |
-| `monitor c64 step 4` | `4 instruction(s), 16 cycles`, PC $f04a → $f079, the firmware's clock untouched |
+| `monitor c64 step 4` (up to 0.7.6, out of band) | `4 instruction(s), 16 cycles`, PC $f04a → $f079, the firmware's clock untouched |
+| `monitor c64 halt`, `c64 step 4`, `n`, `step 3`, `until e5cd`, `ret`, `c64 reset` on a booted 3.15, as free runs | `4 instruction(s), 12 cycles` from $fd7e to $fd84 with the firmware's clock moving; `n` and `step 3` in the KERNAL's RAM test; `until e5cd` stops in BASIC's keyboard wait after 2.1 M cycles, `pc`; `ret` there waits for a key that never comes and ends as `budget` after the machine's 30 s; the reset leaves the C64 at $fce2 and the firmware's reset handler runs, as for its own reset |
+| `the_trx64_spelled_run_verbs_answer_on_the_c64` | over `JSR $c010` / `NOP` / `RTS`: `z` into the subroutine, `ret` to $c003, `n` over a `NOP` and over the `JSR` as one, `step 3`, `until` where it stands answers `pc` at once, `c64 step 2`; each stopped where it says |
+| `a_run_that_does_not_get_there_still_answers` | `until` into a `JMP *` loop: `c64 halt` ends it (`halted`), `fw halt` ends it (`the firmware is held`) and refuses the next run, and the machine's 30 s end it (`budget`); a second run while one is on its way is refused |
+| `a_reset_is_a_pulse_in_the_machines_time` | the machine runs ≥ 100 µs with the line held, the 6510 takes its vector, a run on its way ends with `reset`; refused while the firmware is held |
+| `advance_answers_at_once_and_stops_when_the_machine_got_there` | the VICE port over a socket: the `ADVANCE_INSTRUCTIONS` reply first, then `REGISTER_INFO` and `STOPPED` at $c002 after two `NOP`s |
+| Free runs, workspace and smokes | 739 tests, `smoke-c64-all.sh` 17/17, `smoke-all.sh` with `monitor` and `vice` (the client now takes `RESUMED` between the reply and the stop), `smoke-core-swap.sh` |
 | `monitor fw halt` / `status` | `fw   held at 00035db8  prvIdleTask+0x3c  (the monitor asked)` plus the line that the C64 stands with it; `fw step 3` retires three, `fw go` brings both back |
 | `monitor dir` on a booted 3.15 | `/` lists the four mounts (`SD`, `Flash`, `Temp`, `USB0`), `/flash` its `config` directory, `/Usb0` the files on the stick |
 | `monitor net` / `audio` | no MAC programmed and RX off on a machine without `--net`; socket 1 empty, engines 1 and 5 as 6581, one window line `$d400-$d7ff -> chip 0` (48 mirrors collapsed) |
@@ -178,5 +192,8 @@ library (`on_stop` has no caller yet).
   verbs through `CpuView`; `fw` shows the RISC-V's registers.
 - The verbs of the second half of the extraction (`g`, `until`, `step`, `bk` hits) answer through our fall-through
   until they land upstream.
-- The out-of-band runs call TRX64's core directly, not the bridge's `run_cpu`: its cartridge observer (EXROM/GAME
-  after an I/O access), its UCI wait and its SID tap do not see them.
+- VICE checkpoints do not hold the 6510 at the hit: the bridge ends the run there, and `C64_STOP` follows only from
+  the port's poll after the slice. Until then a load/store hit lets the C64 run on past it, and an exec hit stops
+  every run again at its PC with the chips standing instead of running under `Hold::Cpu`. Nothing steps off an exec
+  checkpoint either: TRX64 checks `exec_watch` before the first instruction too, so a resume at its PC hits it again.
+  The bounded runs' stop (`monstop.rs`) holds at the boundary; checkpoints do not use it yet.

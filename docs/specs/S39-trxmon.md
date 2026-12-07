@@ -321,7 +321,7 @@ side effects. UE2 builds t21-p4 (§7 Q2).
 | the firmware (menu, DMA load, REST pause) | C64_STOP; `C64::stop`/`hard_stop` call `trx_dbg_yield` first (OWNER 0, RUN) | as on the board |
 | the freeze | FRZ + C64_STOP (S37) | the firmware yields first, so it is the freeze |
 | trxmon | page 3 hold, steps, RUN | owner |
-| UE2's monitor: `c64 halt/go/step`, `g`, `z`, `n`, `until`, `ret` | C64_STOP and out-of-band runs (run.rs) | **refused**: "trxmon owns run control (OWNER); use it, or /quit it". Reading verbs work |
+| UE2's monitor: `c64 halt/go/step`, `g`, `z`, `n`, `until`, `ret` | C64_STOP and the bridge's monitor stop (run.rs, monstop.rs) | **refused**: "trxmon owns run control (OWNER); use it, or /quit it". Reading verbs work |
 | S38 transport: `goto`, `frame`, `ringload`, `rstep` | the transport hold | **refused**, same sentence |
 | S38 rings | record while the C64 runs at 1 MHz | runs and steps of trxmon record; stops stand |
 | an OWNER write while the transport holds an anchor | | releases the transport (S38 §4 release: cut after the anchor); the C64 stays where it is, now held by the debugger |
