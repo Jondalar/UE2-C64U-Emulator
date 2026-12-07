@@ -45,6 +45,11 @@ shows up), accepted as a limit, **out of scope**, or **dropped**; an item withou
   second monitor). The USB root port never detaches: the hub is on the board. `usb.md`, `boot.md`
 - **Network — dropped.** No link loss when the vmnet daemon goes away (vmnet mode only, unused); no mDNS, which the
   hardware's RX filter drops as well. `network.md`
+- **MultiCore A/V port — accepted limit (2026-12-07).** The analogue output (RGB, S-Video, composite) has no picture;
+  its register at 0x10144F0A only keeps what is written. S45 §4
+- **c64scpu's picture geometry — accepted limit (2026-12-07).** Its scale (Integer, Fit, Fill) and smoothing are
+  registers only: the C64 and the text layer are drawn only where its geometry is the host's (1080p 50 at Integer or
+  Fit, 1080p 60 at Fit), elsewhere the window is black. A c64scpu run has no C64 after a core start anyway. S45 §4
 
 ## Needs a measurement on the device
 

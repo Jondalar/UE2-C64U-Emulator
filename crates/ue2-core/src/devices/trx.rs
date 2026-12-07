@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::c64host::{C64Charset, C64Rom};
 use crate::coreprof::CoreProfile;
 use crate::devices::c64::C64Port;
-use crate::devices::hdmi_mode::{self, ModeReq, Row};
+use crate::devices::hdmi_mode::{self, ModeReq, ModeReqKind, Row};
 use crate::devices::trx_dbg::{self as dbg, DbgLink};
 use crate::devices::trx_engine::{self as engine, Engine};
 use crate::devices::trx_sb::StateBus;
@@ -492,6 +492,10 @@ struct CoreRegs {
     bytes: Vec<u8>,
     reset: Vec<u8>,
     ro: Vec<bool>,
+    /// S45 §4: the profile's `c64_type`, the mode request's input while this core runs, and whose copy of the mode
+    /// request its bitstream has.
+    c64_type: bool,
+    mode_req: ModeReqKind,
 }
 
 impl CoreRegs {
@@ -505,7 +509,7 @@ impl CoreRegs {
             reset[off as usize] = v;
             ro[off as usize] = true;
         }
-        CoreRegs { id: p.id, caps: p.caps, bytes: reset.clone(), reset, ro }
+        CoreRegs { id: p.id, caps: p.caps, bytes: reset.clone(), reset, ro, c64_type: p.c64_type, mode_req: p.mode_req }
     }
 }
 
@@ -609,10 +613,16 @@ impl Trx {
         }
     }
 
-    /// S45: the block sits in the MultiCore host, whose mode request starts at `row` (§4).
-    pub fn set_multicore(&mut self, row: u8) {
-        self.mode_start = Some(ModeReq::new(row));
-        lock(&self.link).mode = self.mode_start;
+    /// S45: the block sits in the MultiCore host, whose mode request starts at `row` with the System Mode family `v60`,
+    /// its second System Mode with `alt` (§4); the core's profile says whether it is a C64-type one and whose copy of
+    /// the mode request its bitstream has (a large core's own, else the host's).
+    pub fn set_multicore(&mut self, row: u8, v60: bool, alt: bool) {
+        let kind = self.core.as_ref().map_or(ModeReqKind::Host, |c| c.mode_req);
+        let start = ModeReq::new(kind, row, v60, alt);
+        self.mode_start = Some(start);
+        let mut mode = start;
+        mode.set_c64_type(self.core.as_ref().is_some_and(|c| c.c64_type));
+        lock(&self.link).mode = Some(mode);
         self.shown = Shown::of(&self.set, self.front, self.mode_row().as_ref());
     }
 
@@ -624,11 +634,20 @@ impl Trx {
     /// S44: the block answers for `p`'s core instead of the C64 core.
     pub fn set_core(&mut self, p: &CoreProfile) {
         self.core = Some(CoreRegs::new(p));
+        self.set_c64_type(p.c64_type);
     }
 
     /// S44: the C64 core again ("TRX2" and its pages).
     pub fn clear_core(&mut self) {
         self.core = None;
+        self.set_c64_type(false);
+    }
+
+    /// S45 §4: the mode request's `c64_type` input follows the core that runs.
+    fn set_c64_type(&mut self, on: bool) {
+        if let Some(m) = lock(&self.link).mode.as_mut() {
+            m.set_c64_type(on);
+        }
     }
 
     /// S44: the core register at block offset `off` as the app reads it, None without a core profile or for one of
@@ -646,6 +665,18 @@ impl Trx {
     /// S43: the bitstream is built with the two-SID reDIP.
     pub fn set_resid8_absent(&mut self, absent: bool) {
         self.resid8_absent = absent;
+    }
+
+    /// S41 §5 `core present`: the block from power-up, as a fresh core brings it. The MultiCore host's mode request
+    /// sits in the host's static part (mode_req.v), not in the core, so it keeps its state (S45 §4); an IPROG, a new
+    /// bitstream, starts it over ([`IoDevice::reset`]).
+    pub fn reset_for_swap(&mut self) {
+        let mode = lock(&self.link).mode;
+        IoDevice::reset(self);
+        if mode.is_some() {
+            lock(&self.link).mode = mode;
+            self.shown = Shown::of(&self.set, self.front, self.mode_row().as_ref());
+        }
     }
 
     /// S41 §5: the core goes (its interrupt drops and it stops polling) or comes back; a core that comes back is a
@@ -954,9 +985,18 @@ impl Trx {
         lock(&self.link).mode.map(|m| m.current())
     }
 
-    /// S45: the MultiCore host's running mode for the picture, None on TRX64's host (always 1080p).
+    /// S45 §4: vic_scaler.v and c64_text.v place the picture as UE2 draws it, the host's way (not on c64scpu's rows
+    /// and scales whose `hm_geom` differs).
+    pub fn hosts_geometry(&self) -> bool {
+        lock(&self.link).mode.is_none_or(|m| m.hosts_geometry())
+    }
+
+    /// S45: the MultiCore host's running mode for the picture, None on TRX64's host (always 1080p). The C64 is drawn
+    /// on a locked row where the scaler's geometry is the host's (§4: not c64scpu's other rows and scales).
     pub fn mode(&self) -> Option<TrxMode> {
-        self.mode_row().map(|r| TrxMode { hact: r.hact as usize, vact: r.vact as usize, c64: r.locked })
+        let m = lock(&self.link).mode?;
+        let r = m.current();
+        Some(TrxMode { hact: r.hact as usize, vact: r.vact as usize, c64: r.locked && m.hosts_geometry() })
     }
 
     /// The frame start (pix_layer.v, cy 0): a pending flip shows PX_BACK and raises b7, the committed settings take
@@ -1221,7 +1261,7 @@ impl IoDevice for Trx {
         *self = Trx::new(link);
         (self.apply_absent, self.resid8_absent, self.core) = (apply_absent, resid8_absent, core);
         if let Some(m) = mode {
-            self.set_multicore(m.row);
+            self.set_multicore(m.req, m.v60, m.alt);
         }
     }
 
@@ -1239,8 +1279,10 @@ pub fn install(map: &mut IoMap, cfg: &MachineConfig) {
     }
     // S45 §2: a MultiCore run sits in the MultiCore host: its mode request answers in the overlay window, from the
     // row the hand-over page names (§4).
+    let video = cfg.handover.as_ref().map_or(0, |h| h.video);
     let mode_row = cfg.multicore_host().then(|| {
-        cfg.handover.as_ref().and_then(|h| hdmi_mode::row_of_video(h.video)).unwrap_or(hdmi_mode::ROW_POWER_ON)
+        let row = hdmi_mode::row_of_video(video).unwrap_or(hdmi_mode::ROW_POWER_ON);
+        (row, hdmi_mode::v60_of_video(video), hdmi_mode::alt_of_video(video))
     });
     if mode_row.is_some() {
         if let Some(ov) = map.get_mut::<crate::devices::overlay::Overlay>() {
@@ -1251,8 +1293,8 @@ pub fn install(map: &mut IoMap, cfg: &MachineConfig) {
     if let Some(p) = &cfg.core {
         trx.set_core(p);
     }
-    if let Some(row) = mode_row {
-        trx.set_multicore(row);
+    if let Some((row, v60, alt)) = mode_row {
+        trx.set_multicore(row, v60, alt);
     }
     map.add(BASE, SIZE, Box::new(trx));
 }
@@ -1878,7 +1920,7 @@ mod tests {
         /// S45: the block in the MultiCore host, at `row`.
         fn multicore(row: u8) -> Self {
             let mut r = Rig::new();
-            r.trx.set_multicore(row);
+            r.trx.set_multicore(row, false, false);
             r
         }
 
@@ -1979,5 +2021,88 @@ mod tests {
         install(&mut map, &cfg);
         assert_eq!(map.get::<crate::devices::overlay::Overlay>().unwrap().peek8(0x4F04), 0);
         assert_eq!(map.get::<Trx>().unwrap().mode(), None);
+    }
+
+    /// S45 §4: a profile's `c64_type` reaches the mode request: flag b4, the System Mode's family from
+    /// C64_VIDEOFORMAT b5, only the locked rows; the C64 core again takes requests as they are. A reset (an IPROG)
+    /// starts the A/V register over and keeps the core's flag.
+    #[test]
+    fn s45_a_c64_type_core_follows_the_system_mode() {
+        fn host(map: &mut IoMap, cfg: &MachineConfig) {
+            crate::devices::c64::install(map, cfg);
+            crate::devices::overlay::install(map, cfg);
+            install(map, cfg);
+        }
+        const OV: u32 = crate::devices::overlay::BASE;
+        const VIDEOFORMAT: u32 = 0x1018_0001;
+        let mut cfg = crate::devices::board::rig::cfg();
+        (cfg.trx_io, cfg.icap) = (TrxIo::On, true);
+        cfg.handover = Some(crate::coreprof::Handover { video: 0x8000_0101, ..Default::default() });
+        let mut p = CoreProfile::new("c128", *b"C128");
+        p.c64_type = true;
+        cfg.core = Some(p.clone());
+        let mut rig = crate::devices::board::rig::Rig::with_cfg(host, &cfg);
+        assert_eq!((rig.r8(OV + 0x4F06) & 0x10, rig.r8(OV + 0x4F07)), (0x10, 7), "NTSC hand-over: 720p 60 runs");
+        rig.w8(VIDEOFORMAT, 0x00);
+        assert_eq!(rig.r8(OV + 0x4F07), 1, "System Mode PAL: the 50 Hz family's 720p");
+        rig.w8(OV + 0x4F00, 7);
+        assert_eq!((rig.r8(OV + 0x4F06) & 0x80, rig.r8(OV + 0x4F07)), (0x80, 1), "720p is not a locked row");
+        rig.w8(OV + 0x4F00, 8);
+        assert_eq!((rig.r8(OV + 0x4F06) & 0x80, rig.r8(OV + 0x4F07)), (0, 2), "1080p 60 asked, 1080p 50 runs");
+        rig.w8(VIDEOFORMAT, 0x2A);
+        assert_eq!(rig.r8(OV + 0x4F07), 8, "PAL-60 (65 cycles): the 60 Hz family");
+        rig.w8(OV + 0x4F0A, 0x22);
+        let trx = rig.map.get_mut::<Trx>().unwrap();
+        trx.clear_core();
+        assert_eq!(trx.mode_row().map(|r| r.vact), Some(1080));
+        let ov = |rig: &mut crate::devices::board::rig::Rig, off| rig.r8(OV + off);
+        assert_eq!((ov(&mut rig, 0x4F06) & 0x10, ov(&mut rig, 0x4F07), ov(&mut rig, 0x4F0A)), (0, 8, 0x22));
+        rig.map.get_mut::<Trx>().unwrap().set_core(&p);
+        rig.map.get_mut::<Trx>().unwrap().reset();
+        assert_eq!((ov(&mut rig, 0x4F06) & 0x10, ov(&mut rig, 0x4F07), ov(&mut rig, 0x4F0A)), (0x10, 7, 0x01));
+    }
+
+    /// S45 T19: a large core's profile names its copy of mode_req.v: c64scpu's answers in the overlay window from the
+    /// start (version 3, its 720p taken at a PAL-60 hand-over, the scale at 0x4F0A); its C64 picture and text are drawn
+    /// only where the geometry is the host's. A core swap keeps the copy, the next reset (an IPROG) takes the core's.
+    #[test]
+    fn s45_t19_a_large_core_answers_with_its_own_copy() {
+        fn host(map: &mut IoMap, cfg: &MachineConfig) {
+            crate::devices::c64::install(map, cfg);
+            crate::devices::overlay::install(map, cfg);
+            install(map, cfg);
+        }
+        const OV: u32 = crate::devices::overlay::BASE;
+        const VIDEOFORMAT: u32 = 0x1018_0001;
+        let mut cfg = crate::devices::board::rig::cfg();
+        (cfg.trx_io, cfg.icap) = (TrxIo::On, true);
+        cfg.handover = Some(crate::coreprof::Handover { video: 0x8000_0201, ..Default::default() });
+        let mut p = CoreProfile::new("c64scpu", *b"SCPU");
+        p.mode_req = ModeReqKind::Scpu;
+        cfg.core = Some(p.clone());
+        let mut rig = crate::devices::board::rig::Rig::with_cfg(host, &cfg);
+        let ov = |rig: &mut crate::devices::board::rig::Rig, off| rig.r8(OV + off);
+        assert_eq!((ov(&mut rig, 0x4F05), ov(&mut rig, 0x4F06), ov(&mut rig, 0x4F07)), (3, 0x5F, 7));
+        let trx = rig.map.get::<Trx>().unwrap();
+        assert_eq!(trx.mode_row().map(|r| r.rate), Some(74_120_494), "PAL-60: hm_rate_alt");
+        assert_eq!((trx.mode().map(|m| m.c64), trx.hosts_geometry()), (Some(false), false));
+        rig.w8(OV + 0x4F00, 0);
+        assert_eq!((ov(&mut rig, 0x4F06) & 0x80, ov(&mut rig, 0x4F07)), (0, 6), "480p comes up");
+        rig.w8(OV + 0x4F00, 2);
+        rig.w8(VIDEOFORMAT, 0x00);
+        assert_eq!(ov(&mut rig, 0x4F07), 2);
+        let trx = rig.map.get::<Trx>().unwrap();
+        assert_eq!((trx.mode().map(|m| m.c64), trx.hosts_geometry()), (Some(true), true));
+        rig.w8(OV + 0x4F01, 2);
+        assert_eq!((ov(&mut rig, 0x4F0A), rig.map.get::<Trx>().unwrap().hosts_geometry()), (2, false), "Fill");
+        let trx = rig.map.get_mut::<Trx>().unwrap();
+        trx.clear_core();
+        assert_eq!(ov(&mut rig, 0x4F05), 3, "the bitstream stays until it is configured anew");
+        rig.map.get_mut::<Trx>().unwrap().reset();
+        assert_eq!(
+            (ov(&mut rig, 0x4F05), ov(&mut rig, 0x4F06) & 0x60, ov(&mut rig, 0x4F07)),
+            (2, 0x60, 1),
+            "the host's copy runs the hand-over's row as it is (PAL-60 counts as family 0)"
+        );
     }
 }

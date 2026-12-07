@@ -73,7 +73,8 @@ One line per feature, as of 0.7.6 (TRX64 v0.14.8). Details: `docs/status/`, spec
   1280x1024) with the picture the mode's size, the mode request at 0x10144F00, the hand-over's video as the starting
   mode, the pixel layer at its PX_OSIZE output size (nearest or bilinear, 16 or 32 bits a pixel), and the box, the text
   layer and the C64 placed per mode. `--screen MODE` puts a monitor that offers only that mode on the HDMI port, or
-  none (S45).
+  none; `--edid FILE` one with a given EDID. A core profile's `c64_type` tries the VIC path of the mode request, and
+  its `mode_req` gives a large core its own copy of the mode request and HDMI table (c128, diag, amiga, c64scpu; S45).
 - MultiCore update packages (`.txu`, S46): `run --firmware X.txu` runs the host app inside, `install --update X.txu`
   checks and writes the parts as the host app does.
 - REU on the firmware's DDR, preload and "Save REU"; GeoRAM.

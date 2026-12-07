@@ -56,6 +56,12 @@ pub struct CoreProfile {
     /// The CAPS byte at 0x004.
     pub caps: u8,
     pub board: CoreBoard,
+    /// S45 §4: the host's mode request takes the core as a C64-type one (`c64_type` 1): held to the System Mode's
+    /// family and the locked rows. Every top.v ties it to 0; the profile sets it to try the VIC path.
+    pub c64_type: bool,
+    /// S45 §4: whose mode_req.v and HDMI table answer while this core's bitstream runs: the host's, or a large core's
+    /// own copy (the profile's `mode_req`).
+    pub mode_req: crate::devices::hdmi_mode::ModeReqKind,
     /// Register reset values: written values read back, a reset restores these (block offset to byte).
     pub regs: BTreeMap<u32, u8>,
     /// Read-only registers: they read this whatever is written.
@@ -74,6 +80,8 @@ impl CoreProfile {
             id,
             caps: CORE_CAPS,
             board: CoreBoard::MultiCore,
+            c64_type: false,
+            mode_req: crate::devices::hdmi_mode::ModeReqKind::Host,
             regs: BTreeMap::new(),
             ro: BTreeMap::new(),
             handover: None,

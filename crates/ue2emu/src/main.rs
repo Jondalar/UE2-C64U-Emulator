@@ -22,7 +22,7 @@ mod window;
 
 use std::path::PathBuf;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use ue2_core::devices::flash::FlashChip;
 use ue2_core::machine::{LogFlags, MachineConfig};
@@ -240,6 +240,10 @@ struct RunArgs {
     /// no EDID) [default: a 1920x1080@60 HDMI monitor] (docs/specs/S45-multicore-video.md)
     #[arg(long, value_name = "MODE")]
     screen: Option<String>,
+    /// The monitor on the HDMI port answers with this EDID: a file of 128 bytes (one block) or 256 (two), served as
+    /// it is (docs/specs/S45-multicore-video.md)
+    #[arg(long, value_name = "FILE", conflicts_with = "screen")]
+    edid: Option<PathBuf>,
     /// The .cor bundles the host app's core starts are found among, by the SHA-256 of what reaches the ICAP loader or
     /// the flash at an IPROG (S44 phase B)
     #[arg(long, value_name = "DIR")]
@@ -350,6 +354,10 @@ fn run(a: RunArgs) -> Result<()> {
     (cfg.core, cfg.icap, cfg.handover) = coreprofile::configure(a.core.as_deref(), a.icap, a.handover.as_deref())?;
     if let Some(screen) = &a.screen {
         cfg.screen = ue2_core::devices::i2c::Screen::parse(screen).map_err(|e| anyhow::anyhow!(e))?;
+    }
+    if let Some(path) = &a.edid {
+        let bytes = std::fs::read(path).with_context(|| format!("--edid {}", path.display()))?;
+        cfg.screen = ue2_core::devices::i2c::Screen::from_edid(&bytes).map_err(|e| anyhow::anyhow!(e))?;
     }
     cfg.halt_on_fault = !a.no_halt;
     cfg.trace = a.trace || a.gdb.is_some();
