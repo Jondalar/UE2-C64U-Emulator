@@ -26,6 +26,9 @@ shows up), accepted as a limit, **out of scope**, or **dropped**; an item withou
 - **`U64II_KEYB_JOY` after a firmware IPROG — bug, open (2026-12-10):** `C64Port::reset` rebuilds the port with new
   joystick lines and does not hand them to `U64Io`, so after an IPROG the register reads the lines as they were
   (`devices/c64.rs`, `power_up` keeps them, `reset` does not). Found during S48. `c64.md`
+- **Programmatic LED mode — later (2026-12-10):** with `C64_VIC_SPLIT` = 1 (upstream 3.15, C64U 1.2.1) the C64 writes
+  the LEDs through $D200-$D2FF; ue2emu only latches the register. How the C64U splits the window between keyboard
+  and case lighting needs a measurement. S48 §4
 - **Joystick swap on the C64 side:** the swap bit (`U64II_KEYB_JOY` bit 0) selects which port the menu reads, but
   the C64's two ports are not swapped (S36). The FPGA is closed; whether the same bit swaps the CIA's ports needs a
   device check. `c64.md`
