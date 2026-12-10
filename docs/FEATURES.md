@@ -1,6 +1,6 @@
 # Features
 
-One line per feature, as of 0.7.6 (TRX64 v0.14.8). Details: `docs/status/`, specs: `docs/specs/`. What is missing:
+One line per feature, as of 0.8.0 (TRX64 v0.14.8). Details: `docs/status/`, specs: `docs/specs/`. What is missing:
 `docs/status/gaps.md`.
 
 ## Firmware and board
