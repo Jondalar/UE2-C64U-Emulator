@@ -30,6 +30,11 @@ pub enum HostInput {
     UsbMouse { dx: i32, dy: i32, wheel: i32, buttons: u8 },
     /// C64 RESTORE key: NMI level while held (docs/specs/S14-c64-trx64.md §6).
     Restore(bool),
+    /// S48: one press of the SHIFT LOCK key (the key does not latch; docs/specs/S48-leds.md §7 D2). With the keyboard
+    /// board (`--board c64u`) the board sends 0x41 and then 0x55, and its gateware toggles the lock, which holds left
+    /// SHIFT in the matrix unless the menu's scan has set `lock_off`; without one (`--board u64ii`) the press toggles a
+    /// latched left SHIFT, as the C64's mechanical SHIFT LOCK does (`devices::bling::Bling::shift_lock_press`).
+    ShiftLock,
 }
 
 /// S42: the rocker gestures the ESP32 reports (u64ctrl `button_handler.h`, sent by `send_button_event`,
@@ -94,6 +99,56 @@ pub struct DisplaySnapshot {
     /// with the MultiCore host the running HDMI mode's active area, S45), always with `--trx-io`, as the bitstream has
     /// no other output. None without it. Filled by `Machine::display`.
     pub trx: Option<TrxOutput>,
+}
+
+/// One LED's colour: red, green, blue.
+pub type Rgb = [u8; 3];
+
+/// LEDs the keyboard lighting has: 70 under the keys and the lamp next to POWER, which shows SHIFT LOCK
+/// (bling_board.cc `NUM_BLINGLEDS`).
+pub const KEYBOARD_LEDS: usize = 71;
+/// LEDs a case strip frame carries (led_engine.v `NLEDS`, both engines); the firmware's "Strip Length" uses 1-40 of
+/// them.
+pub const STRIP_LEDS: usize = 84;
+
+/// S48: the lights of the machine at one instant, from `Machine::leds` (docs/specs/S48-leds.md). Plain data, cheap to
+/// take every frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LedSnapshot {
+    /// Which board: the keyboard and its lamp exist on a C64U only.
+    pub board: crate::devices::board::Board,
+    /// Case LEDs 1-3 (H19, H17, G17), true = lit.
+    pub case: [bool; 3],
+    /// U64_CASELED_SELECT once the firmware has written it (low nibble LED 1, high nibble LED 2); None before, while
+    /// LEDs 1 and 2 are off.
+    pub case_select: Option<u8>,
+    /// `--board c64u`: the keyboard lighting as the last frame sent left it, RGB; index 70 is the lamp next to POWER.
+    /// None without the keyboard board.
+    pub keyboard: Option<[Rgb; KEYBOARD_LEDS]>,
+    /// The case strip's frame, RGB, while U64_LEDSTRIP_EN drives its pins; None while it is 0.
+    pub strip: Option<[Rgb; STRIP_LEDS]>,
+    /// SHIFT LOCK is locked (the board's gateware, or the C64's mechanical latch without a board).
+    pub shift_locked: bool,
+    /// `lock_off` (BLING_RX_FLAGS bit 0): the menu's scan has asked for no SHIFT from the lock. Always false without
+    /// the keyboard board.
+    pub lock_off: bool,
+    /// Emulated time of the snapshot.
+    pub now_ms: u64,
+}
+
+impl Default for LedSnapshot {
+    fn default() -> Self {
+        LedSnapshot {
+            board: Default::default(),
+            case: [false; 3],
+            case_select: None,
+            keyboard: None,
+            strip: None,
+            shift_locked: false,
+            lock_off: false,
+            now_ms: 0,
+        }
+    }
 }
 
 /// S37: what the TRX bitstream puts over and in place of the C64 picture (docs/specs/S37-trx-pixel-layer.md §1,

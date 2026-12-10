@@ -287,6 +287,12 @@ pub struct CartInfoParams {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct LedsParams {
+    /// Instance id from emu_start.
+    pub id: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CartSaveParams {
     /// Instance id from emu_start.
     pub id: String,
@@ -361,6 +367,18 @@ fn finish(r: Result<CallToolResult>) -> ToolResult {
 
 fn ok(blocks: Vec<ContentBlock>) -> Result<CallToolResult> {
     Ok(CallToolResult::success(blocks))
+}
+
+/// S48: the JSON line `leds json` answers, checked for the keys the tool promises.
+fn leds_json(lines: &[String]) -> Result<Value> {
+    let line = lines.iter().find(|l| l.starts_with('{')).context("leds json: no JSON line from the emulator")?;
+    let v: Value = serde_json::from_str(line).context("leds json: not JSON")?;
+    for key in ["board", "case", "case_select", "shift_locked", "lock_off", "keyboard", "strip"] {
+        if v.get(key).is_none() {
+            bail!("leds json: '{key}' missing (an emulator older than S48?)");
+        }
+    }
+    Ok(v)
 }
 
 /// Wall-clock budget for a control command that covers `emulated_ms` of emulated time.
@@ -571,6 +589,17 @@ the cartridge, plus packets for flash banks that were programmed outside the ins
 mode and never touches the source file. Returns PASS with the path, size and flash generation.")]
     async fn emu_cart_save(&self, Parameters(p): Parameters<CartSaveParams>) -> ToolResult {
         finish(self.cart_save(p).await)
+    }
+
+    #[tool(description = "The machine's lights now, as JSON (control command `leds json`; docs/specs/S48-leds.md): \
+board (u64ii or c64u), case [LED 1, LED 2, LED 3] (true = lit; LED 3 is the cartridge), case_select (U64_CASELED_SELECT, \
+low nibble LED 1, high nibble LED 2, the firmware's 'LED Select Top/Bot'; null until written), shift_locked, lock_off \
+(the menu's key scan has the lock hold no SHIFT), keyboard (71 colours [r, g, b] in the order the LEDs are chained, \
+index 70 the lamp next to POWER that shows SHIFT LOCK; null without the C64U keyboard, board u64ii), strip (84 colours \
+of the case LED strip; null while U64_LEDSTRIP_EN is 0), now_ms (emulated time of the snapshot). The control command \
+`shiftlock` (emu_control) presses SHIFT LOCK; `leds-png <path>` draws the lights as the --leds window does.")]
+    async fn emu_leds(&self, Parameters(p): Parameters<LedsParams>) -> ToolResult {
+        finish(self.leds(p).await)
     }
 }
 
@@ -1264,6 +1293,12 @@ impl Emu {
         ok(vec![text(lines.join("\n"))])
     }
 
+    async fn leds(&self, p: LedsParams) -> Result<CallToolResult> {
+        let inst = self.state.get(&p.id).await?;
+        let lines = inst.control("leds json", Duration::from_secs(30)).await?;
+        ok(vec![text(pretty(&leds_json(&lines)?))])
+    }
+
     async fn cart_save(&self, p: CartSaveParams) -> Result<CallToolResult> {
         let inst = self.state.get(&p.id).await?;
         let path = config::resolve(&p.path);
@@ -1288,5 +1323,31 @@ impl Emu {
         let lines = inst.control(&p.command, Duration::from_millis(p.timeout_ms.unwrap_or(60_000))).await?;
         let out = if lines.is_empty() { "ok".to_string() } else { format!("{}\nok", lines.join("\n")) };
         ok(vec![text(out)])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// S48: emu_leds passes on the emulator's `leds json` line with every promised key, and refuses an answer without
+    /// them.
+    #[test]
+    fn leds_json_has_the_promised_keys() {
+        let keyboard: Vec<Value> = (0..71).map(|i| json!([i, 0, 0])).collect();
+        let line = json!({
+            "board": "c64u", "now_ms": 9000, "case": [true, true, false], "case_select": 64, "shift_locked": true,
+            "lock_off": false, "keyboard": keyboard, "strip": null,
+        })
+        .to_string();
+        let v = leds_json(&[line]).unwrap();
+        assert_eq!((v["board"].as_str(), v["case_select"].as_u64()), (Some("c64u"), Some(64)));
+        assert_eq!(v["case"], json!([true, true, false]));
+        assert_eq!(v["keyboard"].as_array().map(Vec::len), Some(71));
+        assert_eq!(v["keyboard"][70], json!([70, 0, 0]));
+        assert!(v["strip"].is_null());
+        let err = leds_json(&[r#"{"board":"u64ii","case":[false,false,false]}"#.into()]).unwrap_err();
+        assert!(format!("{err:#}").contains("'case_select' missing"), "{err:#}");
+        assert!(leds_json(&["case 1 on".into()]).is_err(), "the one-line form is no JSON");
     }
 }

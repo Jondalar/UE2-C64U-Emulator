@@ -67,7 +67,8 @@ ue2emu install --update update.ue2 --flash flash.bin --roms 1541ultimate/roms --
 ue2emu run --firmware update.ue2 --flash flash.bin --roms 1541ultimate/roms --net user
 ```
 
-With `--net user` the web UI is at http://127.0.0.1:8080. `ue2emu run --help` lists all options. They can also go
+With `--net user` the web UI is at http://127.0.0.1:8080. `--leds` opens a second window with the case LEDs, the
+C64U keyboard lighting and the LED strip; Caps Lock is SHIFT LOCK. `ue2emu run --help` lists all options. They can also go
 into a TOML file, started with `ue2emu run --config my.toml` ([example](docs/examples/ue2emu.example.toml)).
 
 ## Documentation

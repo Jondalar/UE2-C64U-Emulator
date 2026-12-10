@@ -7,6 +7,7 @@
 //! (keyboard_c64.cc:231-254: outer loop over COL bits, inner loop over ROW bits). This is the
 //! `HostInput::Key { row, col }` convention S07 documents on `U64Io::set_key`.
 
+use ue2_core::host::HostInput;
 use winit::keyboard::KeyCode;
 
 /// A C64 matrix key, optionally requiring SHIFT (e.g. CRSR UP = SHIFT + CRSR DOWN).
@@ -207,6 +208,96 @@ pub fn host_key(code: KeyCode) -> Option<MatrixKey> {
     key_by_name(name)
 }
 
+/// S48 D2: the host's Caps Lock is the C64U's SHIFT LOCK. That key does not latch: each press sends one
+/// `HostInput::ShiftLock` (the keyboard board's 0x41 and 0x55; the gateware toggles the lock, or without the board the
+/// C64's latch on left SHIFT toggles). The host's caps light and the lock go together because every change of the
+/// host's Caps Lock is one press: macOS reports the key as pressed when Caps Lock turns on and released when it turns
+/// off, Windows and Linux report a press and a release per stroke. With `--usb-keyboard` the key goes to the USB
+/// keyboard instead (`usb::UsbKeys`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapsLock {
+    /// The host's Caps Lock as last mirrored.
+    on: bool,
+    /// The host reports the state (macOS), not the strokes.
+    reports_state: bool,
+}
+
+/// How this host reports Caps Lock (see [`CapsLock`]).
+pub const HOST_REPORTS_CAPS_STATE: bool = cfg!(target_os = "macos");
+
+impl CapsLock {
+    pub fn new(on: bool, reports_state: bool) -> Self {
+        CapsLock { on, reports_state }
+    }
+
+    /// For this host, with its Caps Lock as it stands: the press that brings the lock to the same state, if any.
+    pub fn for_host() -> (Self, Option<HostInput>) {
+        let mut caps = CapsLock::new(false, HOST_REPORTS_CAPS_STATE);
+        let press = caps.resync(host_caps_lock());
+        (caps, press)
+    }
+
+    /// A Caps Lock key event, pressed or released: the SHIFT LOCK press it stands for.
+    pub fn event(&mut self, pressed: bool) -> Option<HostInput> {
+        if self.reports_state {
+            if pressed == self.on {
+                return None;
+            }
+            self.on = pressed;
+        } else {
+            if !pressed {
+                return None;
+            }
+            self.on = !self.on;
+        }
+        Some(HostInput::ShiftLock)
+    }
+
+    /// The host's state read anew (start, focus back): a press when it changed while no events came.
+    pub fn resync(&mut self, host: Option<bool>) -> Option<HostInput> {
+        match host {
+            Some(on) if on != self.on => {
+                self.on = on;
+                Some(HostInput::ShiftLock)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The host's Caps Lock state: macOS from the HID system state's alpha-shift flag, Windows from the key's toggle bit;
+/// None where it cannot be read (Linux).
+#[cfg(target_os = "macos")]
+pub fn host_caps_lock() -> Option<bool> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventSourceFlagsState(state_id: i32) -> u64;
+    }
+    /// kCGEventSourceStateHIDSystemState, kCGEventFlagMaskAlphaShift (CGEventTypes.h).
+    const HID_SYSTEM_STATE: i32 = 1;
+    const ALPHA_SHIFT: u64 = 0x0001_0000;
+    // SAFETY: a plain C function of CoreGraphics that takes a state ID by value and returns flags; no pointers.
+    let flags = unsafe { CGEventSourceFlagsState(HID_SYSTEM_STATE) };
+    Some(flags & ALPHA_SHIFT != 0)
+}
+
+#[cfg(windows)]
+pub fn host_caps_lock() -> Option<bool> {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetKeyState(virt_key: i32) -> i16;
+    }
+    const VK_CAPITAL: i32 = 0x14;
+    // SAFETY: a plain user32 function that takes a key code by value; bit 0 of the result is the toggle state.
+    let state = unsafe { GetKeyState(VK_CAPITAL) };
+    Some(state & 1 != 0)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn host_caps_lock() -> Option<bool> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +326,26 @@ mod tests {
         }
         assert_eq!(key_by_name("nope"), None);
         assert_eq!(key_by_name(""), None);
+    }
+
+    /// S48 D2: macOS reports Caps Lock as pressed when it turns on and released when it turns off: each such event is
+    /// one SHIFT LOCK press. Windows and Linux report strokes: each press is one, releases none. A state read at start
+    /// or on focus brings the lock along when it differs.
+    #[test]
+    fn caps_lock_events_are_shift_lock_presses() {
+        let press = Some(HostInput::ShiftLock);
+        let mut mac = CapsLock::new(false, true);
+        assert_eq!([true, false, true, false].map(|p| mac.event(p)), [press.clone(), press.clone(), press.clone(), press.clone()]);
+        assert_eq!(mac.event(false), None, "no change, no press");
+        let mut pc = CapsLock::new(false, false);
+        assert_eq!([true, false, true, false].map(|p| pc.event(p)), [press.clone(), None, press.clone(), None]);
+        assert_eq!(pc, CapsLock::new(false, false), "two strokes: off again");
+        let mut caps = CapsLock::new(false, true);
+        assert_eq!(caps.resync(Some(true)), press.clone(), "on at start");
+        assert_eq!(caps.resync(Some(true)), None);
+        assert_eq!(caps.event(true), None, "already on");
+        assert_eq!(caps.resync(None), None, "unknown: leave it");
+        assert_eq!(caps.resync(Some(false)), press, "turned off while away");
     }
 
     #[test]

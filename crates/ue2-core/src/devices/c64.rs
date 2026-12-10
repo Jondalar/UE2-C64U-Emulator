@@ -5,7 +5,7 @@
 //! Without a backend [`C64Port`] is the T0 stub of doc 10 §T0. `Machine::attach_c64` plugs in a [`C64Backend`], and
 //! the same windows then drive a real C64 (S14 §5).
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use crate::c64host::{C64Backend, C64CartSlot, C64Frame, C64Rom, CartPeek, CartRom, EngineCfg, TapEvent};
@@ -15,6 +15,7 @@ use crate::devices::trx::{self, Link};
 use crate::devices::trx_dbg::{self as dbg, Act};
 use crate::devices::trx_engine as engine;
 use crate::devices::trx_session::Lines;
+use crate::devices::u64io::LEFT_SHIFT;
 use crate::devices::wifi::EspButtons;
 use crate::io::{IoCtx, IoDevice, IoMap, IO_BASE};
 use crate::machine::MachineConfig;
@@ -33,6 +34,9 @@ const MATRIX: u32 = 0x10_0300;
 const MATRIX_END: u32 = MATRIX + 0xFF;
 const CORE: u32 = 0x18_0000;
 const CORE_END: u32 = CORE + 0xFF;
+/// C64_VOICE_ADSR(x), x = SID select * 4 + voice (u64.h:154): the envelopes of UltiSID 1 A-D and UltiSID 2 A-D (S48).
+const VOICE_ADSR: u32 = CORE + 0x80;
+const VOICE_ADSR_END: u32 = CORE + 0x9F;
 const PALETTE: u32 = 0x18_0800;
 const PALETTE_END: u32 = PALETTE + 0x7FF;
 const BASIC: u32 = 0x18_8000;
@@ -209,8 +213,9 @@ const CART_ROM_SIZE: usize = 0x4000;
 /// C64 core config 0x10180000 (u64.h:104-154): RAM-like latches (10 H16), CORE_VERSION constant.
 const CORE_CONFIG: &[Span] = &[
     at(0x10, Reg::Const(CORE_VERSION)),
-    // C64_VOICE_ADSR(x): envelope levels polled by the LED strip task (led_strip.cc:323-325); no SID runs.
-    span(0x80, 0x88, Reg::Raz),
+    // C64_VOICE_ADSR(x): the voices' envelope levels, which the LED tasks read (led_strip.cc:333-335). They are the
+    // backend's (`C64Backend::voice_envelope`, see `read8` and `peek8`); writes go nowhere.
+    span(0x80, 0xA0, Reg::Raz),
     // C64_JOY1/2_SWOUT, active low: released until joystick_output.cc:81-82 or usb_hid.cc:69 writes them. The RAM
     // spans leave them out, because a later span's power-on fill would overwrite this one.
     span(JOY1_SWOUT, JOY2_SWOUT + 1, Reg::Latch { mask: 0xFF, init: 0xFF }),
@@ -387,6 +392,20 @@ pub struct C64Port {
     /// The latches behind registers whose read-back is a byte of the page RAM (ultimate_sys.vhd a75c356): the core
     /// sees these, the firmware reads the RAM byte, and the decoupler resets only the latch.
     latch: Latches,
+    /// S48: left SHIFT, the host's and the SHIFT LOCK's.
+    shift: ShiftKey,
+}
+
+/// S48: the C64's left SHIFT is the host's key or the SHIFT LOCK's hold (bling_keyboard.v `keys = down | lock &
+/// !lock_off`, or the mechanical latch without the board; `devices::bling`).
+#[derive(Clone, Default)]
+struct ShiftKey {
+    /// The hold, shared with `Bling` (`devices::install_all`); None: no keyboard board model, as in a port alone.
+    lock: Option<Arc<AtomicBool>>,
+    /// The host's left SHIFT is down.
+    host: bool,
+    /// What the keyboard was last given.
+    applied: bool,
 }
 
 /// ultimate_sys's latches behind page 0 and page 3 bytes that read back from the page RAM: REU_ENABLE, REU_SIZE and
@@ -453,6 +472,7 @@ impl C64Port {
             core_absent: false,
             core_written: [false; 0x100],
             latch: Latches::POWER_UP,
+            shift: ShiftKey::default(),
         }
     }
 
@@ -488,6 +508,9 @@ impl C64Port {
         self.backend = Some(backend);
         // S43: a new backend holds none of the block's settings yet; `trx_apply` hands them over.
         (self.slot_wr_en, self.sid_bypass) = (None, [None; 2]);
+        // S48: nor left SHIFT.
+        self.shift.applied = false;
+        self.apply_shift();
         self.refresh_cart_detect();
         self.trx_update();
     }
@@ -612,7 +635,7 @@ impl C64Port {
     pub fn power_up(&mut self, backend: Option<Box<dyn C64Backend>>, now: u64, ram: &[u8]) {
         let (joysticks, joy_lines, restore, keys) = (self.joysticks, self.joy_lines.clone(), self.restore, self.dma.keys);
         let (cart_detect, rom_place, link) = (self.cart_detect.take(), self.cart_rom, self.trx.take());
-        let (esp, esp_reset) = (self.esp.take(), self.esp_reset);
+        let (esp, esp_reset, shift) = (self.esp.take(), self.esp_reset, self.shift.clone());
         let blank = || RegTable::new("matrix-keyb", RAM_PAGE);
         let matrix = std::mem::replace(&mut self.matrix, blank());
         let cart = std::mem::replace(&mut self.cart, RegTable::new("c64-cartregs", CART_REGS));
@@ -621,7 +644,7 @@ impl C64Port {
         *self = C64Port::new();
         (self.joysticks, self.joy_lines, self.restore, self.dma.keys) = (joysticks, joy_lines, restore, keys);
         (self.cart_detect, self.cart_rom, self.matrix) = (cart_detect, rom_place, matrix);
-        (self.esp, self.esp_reset) = (esp, esp_reset);
+        (self.esp, self.esp_reset, self.shift) = (esp, esp_reset, shift);
         (self.cart, self.core, self.mode, self.stop, self.core_written, self.latch) = (cart, core, mode, stop, written, latch);
         if let Some(link) = link {
             if backend.is_none() {
@@ -709,12 +732,66 @@ impl C64Port {
         }
     }
 
-    /// Host key at the `U64Io::set_key` matrix position: the backend's keyboard, or CIA1 of the T0 stub.
+    /// Host key at the `U64Io::set_key` matrix position: the backend's keyboard, or CIA1 of the T0 stub. Left SHIFT
+    /// also stays down while the SHIFT LOCK holds it (S48).
     pub fn set_key(&mut self, row: u8, col: u8, down: bool) {
+        if (row, col) == LEFT_SHIFT {
+            self.shift.host = down;
+            self.apply_shift();
+            return;
+        }
         match &mut self.backend {
             Some(b) => b.set_key(row, col, down),
             None => self.dma.set_key(row, col, down),
         }
+    }
+
+    /// S48: share the SHIFT LOCK's hold of left SHIFT (`devices::bling::Bling::shift_lock_cell`).
+    pub fn set_shift_lock(&mut self, lock: Arc<AtomicBool>) {
+        self.shift.lock = Some(lock);
+        self.apply_shift();
+    }
+
+    /// S48: left SHIFT follows the SHIFT LOCK's hold as it stands. Every sync does this, so a change by the firmware
+    /// (`lock_off`) reaches the C64 before its next instruction runs; `Machine::input` after a SHIFT LOCK press.
+    pub fn follow_shift_lock(&mut self) {
+        self.apply_shift();
+    }
+
+    /// Hand the keyboard left SHIFT when it changed: the host's key or the lock's hold.
+    fn apply_shift(&mut self) {
+        let want = self.shift.host || self.shift.lock.as_ref().is_some_and(|l| l.load(Ordering::Relaxed));
+        if want == self.shift.applied {
+            return;
+        }
+        self.shift.applied = want;
+        let (row, col) = LEFT_SHIFT;
+        match &mut self.backend {
+            Some(b) => b.set_key(row, col, want),
+            None => self.dma.set_key(row, col, want),
+        }
+    }
+
+    /// S48: drive A and B for the case LEDs: (powered, activity), where the activity LED lights only while the drive is
+    /// powered (mm_drive_cpu.vhd:746 `act_led <= not (power and mm.act_led)`).
+    pub fn drive_lights(&self) -> [(bool, bool); 2] {
+        self.drives.each_ref().map(|d| (d.powered(), d.powered() && d.led()))
+    }
+
+    /// S48: the C64 CPU's IRQ input; false without a C64 and while the core is absent.
+    pub fn irq_line(&self) -> bool {
+        self.backend().is_some_and(|b| b.irq_line())
+    }
+
+    /// S48: the cartridge logic is enabled (`cart_en`, case LED 3); false without a C64 and while the core is absent.
+    pub fn cart_enabled(&self) -> bool {
+        self.backend().is_some_and(|b| b.cart_active())
+    }
+
+    /// S48 `--trx-io`: the C64 is out of reset, case LED 1 until the selector is written (TRX64-Ultimate top.v, the
+    /// core's `leds[0]` = `!cpu_reset && !vic_reset_req`); false without a C64 and while the core is absent.
+    pub fn c64_running(&self) -> bool {
+        self.backend().is_some() && !self.reset_held()
     }
 
     /// What a DMA read of C64 address `addr` returns, without side effects (the backend's bus or the T0 stub).
@@ -765,6 +842,8 @@ impl C64Port {
     }
 
     fn sync(&mut self, now: u64) {
+        // S48: the C64 runs on with left SHIFT as the lock holds it now.
+        self.apply_shift();
         // S41 §5: an absent core has no clock.
         if self.core_absent {
             return;
@@ -1496,6 +1575,16 @@ impl IoDevice for C64Port {
                 self.update_uci(ctx);
                 val
             }
+            // S48: C64_VOICE_ADSR, the envelopes as of this instruction: the C64 runs up to it, and the backend clocks
+            // its SIDs there. 0 without a C64 and while the core is absent.
+            VOICE_ADSR..=VOICE_ADSR_END => {
+                self.lend_ddr(ctx);
+                self.sync(ctx.now);
+                let val = self.backend_mut().map_or(0, |b| b.voice_envelope((off - VOICE_ADSR) as u8));
+                self.return_ddr(ctx.ram);
+                self.update_uci(ctx);
+                val
+            }
             DMA..=DMA_END => {
                 self.lend_ddr(ctx);
                 self.sync(ctx.now);
@@ -1679,6 +1768,10 @@ impl IoDevice for C64Port {
                 }
             }
             MATRIX..=MATRIX_END => self.matrix.get(off - MATRIX),
+            // S48: as the SIDs were last clocked; 0 without a C64 and while the core is absent.
+            VOICE_ADSR..=VOICE_ADSR_END => {
+                self.backend().map_or(0, |b| b.voice_envelope_peek((off - VOICE_ADSR) as u8))
+            }
             CORE..=CORE_END => self.core.get(off - CORE),
             // Without a backend the window reads 0: EEPROM not dirty (10 T0).
             EEPROM..=EEPROM_END => self.backend.as_ref().map_or(0, |b| b.eeprom_read((off - EEPROM) as u16)),
@@ -1746,10 +1839,11 @@ impl IoDevice for C64Port {
     fn reset(&mut self) {
         let (backend, synced, keys, cart_detect) = (self.backend.take(), self.synced, self.dma.keys, self.cart_detect.take());
         let (link, paused, core_absent) = (self.trx.take(), self.paused, self.core_absent);
-        let (esp, esp_reset) = (self.esp.take(), self.esp_reset);
+        let (esp, esp_reset, shift) = (self.esp.take(), self.esp_reset, self.shift.clone());
         *self = C64Port::new();
-        // S42: the ESP32's hold is the top level's, which this reset does not touch.
-        (self.esp, self.esp_reset) = (esp, esp_reset);
+        // S42: the ESP32's hold is the top level's, which this reset does not touch. S48: so is the keyboard, with the
+        // left SHIFT the C64 holds.
+        (self.esp, self.esp_reset, self.shift) = (esp, esp_reset, shift);
         (self.backend, self.synced, self.dma.keys, self.cart_detect) = (backend, synced, keys, cart_detect);
         self.core_absent = core_absent;
         // The backend keeps a pause until the next sync takes it away (C64_STOP is 0 now).

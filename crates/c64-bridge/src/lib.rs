@@ -1529,6 +1529,22 @@ impl C64Backend for Trx64Backend {
         self.cart.with(|c| c.active())
     }
 
+    /// S48: TRX64 counts the sources that assert the 6510's IRQ (`IntStatus::nirq`: VIC, CIA 1, the expansion port).
+    fn irq_line(&self) -> bool {
+        self.m.c64_int.nirq > 0
+    }
+
+    /// S48: the envelope counter of that voice in the UltiSID receiver's own reSID at the C64's current cycle
+    /// (`Sid::voice_envelope`), as the hardware reads its SID core's counter. Not TRX64's `Machine::sid_envelope`:
+    /// that is its fastsid model, and v0.14.8 never clocks it for the chips past 0 (`sid_extra`).
+    fn voice_envelope(&mut self, x: u8) -> u8 {
+        self.sid.voice_envelope(x, self.m.c64_core.clk)
+    }
+
+    fn voice_envelope_peek(&self, x: u8) -> u8 {
+        self.sid.peek_voice_envelope(x)
+    }
+
     fn set_palette_byte(&mut self, off: u8, val: u8) {
         self.palette.set_byte(off, val);
     }
@@ -2512,6 +2528,107 @@ pub(crate) mod tests {
         c64.m.ram[0xD400] = 0x99;
         assert_eq!(c64.dma_read(0xD400, false), 0x99, "RAM with I/O banked out");
         c64.dma_write(0x0001, 0x37, false);
+    }
+
+    /// A C64 without ROMs, its CPU held by C64_STOP: the chips run, nothing but DMA touches them.
+    fn held_c64() -> (Trx64Backend, u64) {
+        let mut c64 = Trx64Backend::new(Path::new("/nonexistent"));
+        let mut now = 0;
+        c64.advance_to(now);
+        c64.set_stopped(true);
+        run_ms(&mut c64, &mut now, 1);
+        (c64, now)
+    }
+
+    /// Attack 0 and decay 0 with sustain `sustain[v]` (high nibble, release 0) on voice v of the SID at `base`, triangle
+    /// with the gate on: after a few ms each voice holds its sustain level, nibble n as n * $11 (envelope.cc
+    /// `sustain_level`).
+    fn gate_voices(c64: &mut Trx64Backend, base: u16, sustain: [u8; 3]) {
+        for (v, s) in (0u16..).zip(sustain) {
+            for (reg, val) in [(5, 0x00), (6, s), (4, 0x11)] {
+                c64.dma_write(base + 7 * v + reg, val, false);
+            }
+        }
+    }
+
+    /// S48 T4: C64_VOICE_ADSR(x) is the envelope counter of voice x % 4 in the reSID of UltiSID x / 4 (1-A..D, 2-A..D)
+    /// at the C64's cycle; voice 3 of each select, an instance without an engine and x past the window read 0.
+    #[test]
+    fn t4_voice_envelopes_are_each_ultisids_own() {
+        let (mut c64, mut now) = held_c64();
+        assert_eq!((0..32).map(|x| c64.voice_envelope(x)).max(), Some(0), "no engine yet");
+        // The default decode: UltiSID 1-A and 2-A both take $D400.
+        gate_voices(&mut c64, 0xD400, [0x90, 0x50, 0xC0]);
+        run_ms(&mut c64, &mut now, 50);
+        assert_eq!(c64.voice_envelope_peek(0), 0, "no sink: nothing has clocked the engines since they were built");
+        let held = [0x99, 0x55, 0xCC, 0];
+        assert_eq!([0, 1, 2, 3].map(|x| c64.voice_envelope(x)), held, "the read clocks them: UltiSID 1-A in sustain");
+        assert_eq!([16, 17, 18, 19].map(|x| c64.voice_envelope(x)), held, "UltiSID 2-A, the same writes");
+        assert_eq!(c64.dma_read(0xD41C, false), 0xCC, "ENV3 of UltiSID 1-A's reSID");
+        assert_eq!([4, 5, 20, 32, 0xFF].map(|x| c64.voice_envelope(x)), [0; 5], "instances B, past the window");
+        // UltiSID 1 at $D400-$D41F alone, UltiSID 2 at $D420-$D43F: 2-A's engine takes writes of its own. Its voice 1
+        // decays to a lower sustain level, its voice 2 releases.
+        for (off, val) in [(0x0E, 0xFE), (0x0B, 0x42), (0x0F, 0xFE)] {
+            c64.core_config_write(off, val);
+        }
+        for (reg, val) in [(0x06, 0x30), (0x0B, 0x10)] {
+            c64.dma_write(0xD420 + reg, val, false);
+        }
+        run_ms(&mut c64, &mut now, 50);
+        assert_eq!([0, 1, 2].map(|x| c64.voice_envelope(x)), [0x99, 0x55, 0xCC], "UltiSID 1-A as it was");
+        assert_eq!([16, 17, 18].map(|x| c64.voice_envelope(x)), [0x33, 0x00, 0xCC], "UltiSID 2-A");
+        assert_eq!(c64.dma_read(0xD43C, false), 0xCC, "ENV3 of UltiSID 2-A's reSID");
+    }
+
+    /// S48 T4 with the engines on the SID worker (a device sink): C64_VOICE_ADSR reads the envelopes it published.
+    #[test]
+    fn t4_voice_envelopes_from_the_sid_worker() {
+        struct Discard;
+        impl AudioSink for Discard {
+            fn samples(&mut self, _: &[i16]) {}
+        }
+        let (mut c64, mut now) = held_c64();
+        c64.set_audio_threaded(48_000, Box::new(Discard));
+        gate_voices(&mut c64, 0xD400, [0x90, 0x50, 0xC0]);
+        run_ms(&mut c64, &mut now, 50);
+        // A DMA read waits for the worker's answer, and the worker publishes after each batch: once a second read is
+        // answered, the batch of the first, which clocked the engines to this cycle, has published.
+        for _ in 0..2 {
+            assert_eq!(c64.dma_read(0xD41C, false), 0xCC);
+        }
+        let read = [0, 1, 2, 3, 16, 17, 18, 4].map(|x| c64.voice_envelope(x));
+        assert_eq!(read, [0x99, 0x55, 0xCC, 0, 0x99, 0x55, 0xCC, 0]);
+        assert_eq!(c64.voice_envelope_peek(16), 0x99);
+    }
+
+    /// S48: the IRQ line is the level TRX64's sources assert at the CPU's input, whatever the I flag: the VIC's raster
+    /// IRQ, from its line until it is acknowledged, under a program that has set I.
+    #[test]
+    fn irq_line_is_the_asserted_level() {
+        let mut c64 = Trx64Backend::new(Path::new("/nonexistent"));
+        let mut now = 0;
+        c64.advance_to(now);
+        run_ms(&mut c64, &mut now, 1);
+        // SEI; JMP $C001.
+        for (i, b) in [0x78, 0x4C, 0x01, 0xC0].into_iter().enumerate() {
+            c64.dma_write(0xC000 + i as u16, b, false);
+        }
+        c64.m.c64_core.reg_pc = 0xC000;
+        c64.dma_write(0xDC0D, 0x7F, false);
+        c64.dma_read(0xDC0D, false);
+        c64.dma_write(0xD01A, 0x00, false);
+        c64.dma_write(0xD019, 0xFF, false);
+        run_ms(&mut c64, &mut now, 1);
+        assert!(!c64.irq_line(), "no source");
+        c64.dma_write(0xD012, 0x80, false);
+        c64.dma_write(0xD011, 0x1B, false);
+        c64.dma_write(0xD01A, 0x01, false);
+        run_ms(&mut c64, &mut now, 25);
+        assert!(c64.irq_line(), "the raster IRQ, with I set");
+        c64.dma_write(0xD01A, 0x00, false);
+        c64.dma_write(0xD019, 0x01, false);
+        run_ms(&mut c64, &mut now, 1);
+        assert!(!c64.irq_line(), "acknowledged");
     }
 
     struct Collect(Rc<RefCell<Vec<i16>>>);

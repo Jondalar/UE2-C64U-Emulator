@@ -17,6 +17,9 @@
 //! | `screen` | Print `render::text_dump` between `--- screen ---` markers. |
 //! | `c64screen` | Print `render::c64_text_dump`, the C64 text screen, between `--- c64 ---` markers (docs/specs/S14-c64-trx64.md §9). |
 //! | `png <path>` | Render the current snapshot to an RGB PNG (parent directories created). |
+//! | `leds [json]` | The machine's lights in one line: case LEDs 1-3 and their selector, the lamp, SHIFT LOCK and `lock_off`, the keyboard's and the strip's colours; `json`: one JSON line with every LED (docs/specs/S48-leds.md). |
+//! | `leds-png <path>` | The LED window's picture as an RGB PNG, also headless and without `--leds`. |
+//! | `shiftlock` | One press of SHIFT LOCK (`HostInput::ShiftLock`), then the release gap. |
 //! | `expect <text> [ms]` | Wait until the screen text contains `text`; timeout default 5000 ms emulated. |
 //! | `expect-not <text> [ms]` | Wait until the screen text no longer contains `text`. |
 //! | `expect-console <text> [ms]` | Wait until the console output after the previous match contains `text`. |
@@ -34,7 +37,7 @@
 //! RUN/STOP still matches. `expect-console` sees the firmware console since power-on; each match moves its
 //! start past the matched text, so two `expect-console` lines need two occurrences, in order.
 //!
-//! `button`, `rocker`, `key`, `type`, `usbkey` and `joy` reach the emulation thread as one [`TimedInputs`] sequence that
+//! `button`, `rocker`, `key`, `type`, `usbkey`, `joy` and `shiftlock` reach the emulation thread as one [`TimedInputs`] sequence that
 //! [`InputTimeline`] applies at exact emulated times. Host speed (`--speed max`) and host scheduling can
 //! neither stretch a hold into key repeat (keyboard_c64.cc:286-293) or a long button press (docs/hw/05
 //! hazard 6), nor shorten it below a keyboard scan.
@@ -57,12 +60,13 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context, Result};
 use ue2_core::devices::usb::{UsbDevice, HUB_PORTS};
 use ue2_core::devices::wifi::ESP_EVENT_HOLD;
-use ue2_core::host::{DisplaySnapshot, HostInput, Rocker};
+use ue2_core::host::{DisplaySnapshot, HostInput, LedSnapshot, Rocker};
 use ue2_core::render::{c64_text_dump, text_dump, Renderer};
 use ue2_core::time;
 
 use crate::cartslot::CartRequest;
 use crate::keymap::{self, MatrixKey, LSHIFT};
+use crate::leds::{self, LedRenderer};
 use crate::runner::{Command, ControlHandle};
 use crate::usb;
 use crate::usbdir::{UsbAction, UsbRequest};
@@ -116,6 +120,12 @@ pub enum ControlCmd {
     Screen,
     C64Screen,
     Png(PathBuf),
+    /// S48: `leds` (one line) or `leds json`.
+    Leds { json: bool },
+    /// S48: `leds-png <path>`.
+    LedsPng(PathBuf),
+    /// S48: `shiftlock`, one press of SHIFT LOCK.
+    ShiftLock,
     /// Text that must appear on the screen within the timeout (ms).
     Expect(String, u64),
     /// Text that must be gone from the screen within the timeout (ms).
@@ -166,6 +176,10 @@ pub trait Target {
     fn c64_text(&mut self) -> Result<String>;
     /// Current display snapshot as 0x00RRGGBB pixels: (pixels, width, height).
     fn frame(&mut self) -> Result<(Vec<u32>, usize, usize)>;
+    /// S48: the machine's lights as last published.
+    fn leds(&mut self) -> Result<LedSnapshot>;
+    /// S48: the LED window's picture of them, 0x00RRGGBB: (pixels, width, height).
+    fn leds_frame(&mut self) -> Result<(Vec<u32>, usize, usize)>;
     /// Run a `usb-sync` / `usb-replug` request to its end: result lines, and the error of a request that failed.
     fn usb(&mut self, req: UsbRequest) -> Result<(Vec<String>, Option<String>)>;
     /// S33: plug `device` into hub port `port`, or unplug it (None): a line saying what happened.
@@ -314,11 +328,21 @@ pub fn parse_line(line: &str) -> Result<Option<ControlCmd>, String> {
             arity(0, 0)?;
             ControlCmd::C64Screen
         }
-        "png" => {
+        "png" | "leds-png" => {
             if rest.trim().is_empty() {
-                return Err("'png' needs a path".into());
+                return Err(format!("'{word}' needs a path"));
             }
-            ControlCmd::Png(PathBuf::from(rest.trim()))
+            let path = PathBuf::from(rest.trim());
+            if word == "png" { ControlCmd::Png(path) } else { ControlCmd::LedsPng(path) }
+        }
+        "leds" => match args.as_slice() {
+            [] => ControlCmd::Leds { json: false },
+            ["json"] => ControlCmd::Leds { json: true },
+            _ => return Err("'leds' takes nothing or json".into()),
+        },
+        "shiftlock" => {
+            arity(0, 0)?;
+            ControlCmd::ShiftLock
         }
         "expect" | "expect-not" | "expect-console" | "expect-c64" => {
             let (text, after) = split_text(rest)?;
@@ -522,6 +546,18 @@ pub fn execute(t: &mut dyn Target, cmd: &ControlCmd, out: &mut dyn Write) -> Res
         ControlCmd::Png(path) => {
             let (pixels, w, h) = t.frame()?;
             write_png(path, &pixels, w, h)?;
+        }
+        ControlCmd::Leds { json } => {
+            let snap = t.leds()?;
+            let line = if *json { leds::json(&snap).to_string() } else { leds::summary(&snap) };
+            print_lines(out, &[line])?;
+        }
+        ControlCmd::LedsPng(path) => {
+            let (pixels, w, h) = t.leds_frame()?;
+            write_png(path, &pixels, w, h)?;
+        }
+        ControlCmd::ShiftLock => {
+            t.inputs(TimedInputs { events: vec![(0, HostInput::ShiftLock)], len_ms: RELEASE_MS })?;
         }
         ControlCmd::Expect(text, ms) => {
             if !poll_until(t, *ms, |t| Ok(t.screen_text()?.contains(text.as_str())))? {
@@ -802,19 +838,32 @@ pub struct HandleTarget {
     ctl: ControlHandle,
     /// Built from `chars.bin` in `ControlHandle::rom_dir` on the first `png`.
     renderer: Option<Renderer>,
+    /// S48: the same for the first `leds-png`.
+    led_renderer: Option<LedRenderer>,
     /// Console offset just past the last `expect-console` match.
     console_mark: u64,
 }
 
 impl HandleTarget {
     pub fn new(ctl: ControlHandle) -> Self {
-        HandleTarget { ctl, renderer: None, console_mark: 0 }
+        HandleTarget { ctl, renderer: None, led_renderer: None, console_mark: 0 }
     }
 
     fn snapshot(&self) -> DisplaySnapshot {
         self.ctl.display.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
+
+    /// The overlay font, `chars.bin` in `ControlHandle::rom_dir`.
+    fn font(&self) -> Result<Vec<u8>> {
+        let path = self.ctl.rom_dir.join("chars.bin");
+        let font = fs::read(&path).with_context(|| format!("png: read font {}", path.display()))?;
+        crate::runner::warn_on_c64_char_rom(&font, &path);
+        Ok(font)
+    }
 }
+
+/// `leds-png` draws at twice the base size, as the window does on a Retina display.
+const LEDS_PNG_SCALE: usize = 2;
 
 impl Target for HandleTarget {
     fn inputs(&mut self, seq: TimedInputs) -> Result<()> {
@@ -859,18 +908,28 @@ impl Target for HandleTarget {
     fn frame(&mut self) -> Result<(Vec<u32>, usize, usize)> {
         let renderer = match self.renderer.take() {
             Some(r) => r,
-            None => {
-                let path = self.ctl.rom_dir.join("chars.bin");
-                let font = fs::read(&path).with_context(|| format!("png: read font {}", path.display()))?;
-                crate::runner::warn_on_c64_char_rom(&font, &path);
-                Renderer::new(&font)
-            }
+            None => Renderer::new(&self.font()?),
         };
         let snap = self.snapshot();
         let mut pixels = Vec::new();
         // S45: the output's size, also where the composite is built at half size (2 × 2 blocks, exact).
         let (w, h) = Renderer::output_size(&snap);
         self.renderer.insert(renderer).render_scaled(&snap, &mut pixels, (w, h));
+        Ok((pixels, w, h))
+    }
+
+    fn leds(&mut self) -> Result<LedSnapshot> {
+        Ok(*self.ctl.leds.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn leds_frame(&mut self) -> Result<(Vec<u32>, usize, usize)> {
+        let renderer = match self.led_renderer.take() {
+            Some(r) => r,
+            None => LedRenderer::new(&self.font()?),
+        };
+        let snap = self.leds()?;
+        let mut pixels = Vec::new();
+        let (w, h) = self.led_renderer.insert(renderer).render(&snap, LEDS_PNG_SCALE, &mut pixels);
         Ok((pixels, w, h))
     }
 
@@ -1034,6 +1093,8 @@ mod tests {
         monitor: Vec<String>,
         /// S42: the machine has the TRX block.
         trx: bool,
+        /// S48: what `leds` reports.
+        leds: LedSnapshot,
     }
 
     impl Fake {
@@ -1094,6 +1155,16 @@ mod tests {
 
         fn frame(&mut self) -> Result<(Vec<u32>, usize, usize)> {
             Ok((vec![0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0x00FF_FFFF], 2, 2))
+        }
+
+        fn leds(&mut self) -> Result<LedSnapshot> {
+            Ok(self.leds)
+        }
+
+        fn leds_frame(&mut self) -> Result<(Vec<u32>, usize, usize)> {
+            let mut pixels = Vec::new();
+            let (w, h) = LedRenderer::new(&[0xFF; 2048]).render(&self.leds, 1, &mut pixels);
+            Ok((pixels, w, h))
         }
 
         fn usb(&mut self, req: UsbRequest) -> Result<(Vec<String>, Option<String>)> {
@@ -1179,6 +1250,13 @@ mod tests {
         assert_eq!(ok("c64screen"), Some(C64Screen));
         assert_eq!(ok("png run/menu.png"), Some(Png("run/menu.png".into())));
         assert_eq!(ok("png my shots/a.png "), Some(Png("my shots/a.png".into())));
+        assert_eq!(ok("leds"), Some(Leds { json: false }));
+        assert_eq!(ok("leds json"), Some(Leds { json: true }));
+        assert!(parse_line("leds yaml").is_err());
+        assert_eq!(ok("leds-png run/leds.png"), Some(LedsPng("run/leds.png".into())));
+        assert!(parse_line("leds-png").is_err());
+        assert_eq!(ok("shiftlock"), Some(ControlCmd::ShiftLock));
+        assert!(parse_line("shiftlock 80").is_err());
         assert_eq!(ok("expect Ready"), Some(Expect("Ready".into(), 5000)));
         assert_eq!(ok("expect  Ready  250 "), Some(Expect("Ready".into(), 250)));
         assert_eq!(ok(r#"expect "SD      SD Card  Ready" 3000"#), Some(Expect("SD      SD Card  Ready".into(), 3000)));
@@ -1626,6 +1704,49 @@ joy-release 2").0.unwrap();
         assert!(write_png(&dir.join("empty.png"), &[], 0, 0).is_err());
     }
 
+    /// S48 D3: `leds` prints one line, `leds json` one JSON line, `leds-png` the LED picture; `shiftlock` is one press
+    /// followed by the release gap.
+    #[test]
+    fn leds_line_json_png_and_shiftlock() {
+        use ue2_core::devices::board::Board;
+
+        let mut fake = Fake::default();
+        let mut keyboard = [[0; 3]; ue2_core::host::KEYBOARD_LEDS];
+        keyboard[70] = [0x60, 0x50, 0x00];
+        fake.leds = LedSnapshot {
+            board: Board::C64U,
+            case: [true, true, false],
+            case_select: Some(0x40),
+            keyboard: Some(keyboard),
+            shift_locked: true,
+            ..LedSnapshot::default()
+        };
+        let (r, out) = run(&mut fake, "leds\nleds json\n");
+        r.unwrap();
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert_eq!(
+            lines[0],
+            "case 1 on, 2 on, 3 off (select 0x40: On, Drive A Act); lamp 605000; SHIFT LOCK locked, lock_off 0; \
+             keyboard dark; strip off"
+        );
+        let v: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
+        assert_eq!((v["board"].as_str(), v["case_select"].as_u64()), (Some("c64u"), Some(0x40)));
+        assert_eq!(v["keyboard"][70], serde_json::json!([0x60, 0x50, 0]));
+
+        let dir = std::env::temp_dir().join(format!("ue2emu-leds-{}", std::process::id()));
+        let path = dir.join("leds.png");
+        run(&mut fake, &format!("leds-png {}", path.display())).0.unwrap();
+        let reader = png::Decoder::new(File::open(&path).unwrap()).read_info().unwrap();
+        assert_eq!((reader.info().width, reader.info().height), (900, 392));
+        fs::remove_dir_all(&dir).unwrap();
+
+        let start = fake.now;
+        run(&mut fake, "shiftlock\n").0.unwrap();
+        assert_eq!(fake.log.last(), Some(&(start, HostInput::ShiftLock)));
+        assert_eq!(fake.now, start + RELEASE_MS);
+    }
+
     #[test]
     fn quit_ends_the_script() {
         let mut fake = Fake::default();
@@ -1644,6 +1765,7 @@ joy-release 2").0.unwrap();
         let ctl = ControlHandle {
             commands: tx,
             display: Arc::new(Mutex::new(DisplaySnapshot::default())),
+            leds: Arc::default(),
             now_ms: Arc::new(AtomicU64::new(0)),
             running: Arc::new(AtomicBool::new(true)),
             console: Arc::default(),

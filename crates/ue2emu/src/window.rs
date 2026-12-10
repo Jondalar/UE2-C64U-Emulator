@@ -8,6 +8,10 @@
 //! composited under the overlay by `Renderer::render` (S14 §9). A `--script` runs on its own thread and
 //! `--control` serves TCP, both through `control`. The window closes when the emulator stops (script
 //! `quit`, fault halt) or after `--max-seconds`; closing it sends Quit, joins, and prints stats.
+//!
+//! S48: the host's Caps Lock is SHIFT LOCK (`keymap::CapsLock`; with `--usb-keyboard` it stays a USB key), and
+//! `--leds` opens a second window with the machine's lights (`leds::LedRenderer`), redrawn when they change. Keys
+//! typed there reach the machine as in the main window; closing it leaves the emulator running.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -18,7 +22,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use softbuffer::Surface;
-use ue2_core::host::HostInput;
+use ue2_core::devices::board::Board;
+use ue2_core::host::{HostInput, LedSnapshot};
 use ue2_core::machine::MachineConfig;
 use ue2_core::render::Renderer;
 use winit::application::ApplicationHandler;
@@ -29,7 +34,8 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 use crate::control;
-use crate::keymap::{self, MatrixKey, LSHIFT};
+use crate::keymap::{self, CapsLock, MatrixKey, LSHIFT};
+use crate::leds::{self, LedRenderer};
 use crate::runner::{self, Command, ControlHandle, EmuHandle, RunOptions};
 use crate::usb::UsbKeys;
 
@@ -42,6 +48,10 @@ const BASE_W: u32 = 384;
 const BASE_H: u32 = 288;
 /// How often the window looks for a new display snapshot; it redraws only when there is one (S26 §3).
 const POLL: Duration = Duration::from_millis(4);
+/// How often the LED window looks for changed lights: at most 50 pictures a second.
+const LED_POLL: Duration = Duration::from_millis(20);
+/// Around the LED picture when the window is not a whole multiple of its size: its own background.
+const LED_BACKGROUND: u32 = 0x15171B;
 const TITLE_EVERY: Duration = Duration::from_millis(500);
 
 /// Open the emulator window on the main thread; returns when it is closed.
@@ -59,6 +69,9 @@ pub fn run_window(cfg: MachineConfig, opts: RunOptions) -> Result<()> {
     let started = Instant::now();
     let usb_keys = cfg.usb.keyboard.then(UsbKeys::default);
     let mouse = cfg.usb.mouse.then(MouseCapture::default);
+    let board = cfg.board;
+    // S48 D2: the lock begins as the host's Caps Lock stands; with a USB keyboard the key is that keyboard's.
+    let (caps, caps_press) = if usb_keys.is_none() { CapsLock::for_host() } else { (CapsLock::new(false, false), None) };
     // `_audio` keeps the SID audio stream (`--audio`, on by default here) playing until the window has closed.
     let EmuHandle { ctl, mips, speed_pct, join, audio: _audio } = runner::spawn(cfg, &opts)?;
     if let Some(addr) = &opts.control {
@@ -78,10 +91,16 @@ pub fn run_window(cfg: MachineConfig, opts: RunOptions) -> Result<()> {
         })?;
     }
 
+    if let Some(press) = caps_press {
+        let _ = ctl.commands.send(Command::Input(press));
+    }
+
     let mut app = App {
         ctl: ctl.clone(),
         mips: mips.clone(),
         speed_pct,
+        leds: opts.leds.then(|| LedWindow::new(board, &font)),
+        caps: usb_keys.is_none().then_some(caps),
         renderer: Renderer::new(&font),
         pixels: Vec::new(),
         image: (0, 0),
@@ -123,6 +142,10 @@ struct App {
     ctl: ControlHandle,
     mips: Arc<AtomicU64>,
     speed_pct: Arc<AtomicU64>,
+    /// S48 `--leds`: the LED window, opened with the main one; None without the flag or once closed.
+    leds: Option<LedWindow>,
+    /// S48: Caps Lock as SHIFT LOCK; None with `--usb-keyboard`, where the key goes to the USB keyboard.
+    caps: Option<CapsLock>,
     renderer: Renderer,
     pixels: Vec<u32>,
     /// Size of the last rendered image: the ratio the window is held to.
@@ -162,6 +185,9 @@ impl App {
         window.request_redraw();
         self.surface = Some(surface);
         self.window = Some(window);
+        if let Some(leds) = &mut self.leds {
+            leds.open(el)?;
+        }
         Ok(())
     }
 
@@ -195,7 +221,7 @@ impl App {
         let Ok(mut buffer) = surface.buffer_mut() else {
             return;
         };
-        put(&self.pixels, (pw, ph), &mut buffer, (w.get(), h.get()), (x0, y0));
+        put(&self.pixels, (pw, ph), &mut buffer, (w.get(), h.get()), (x0, y0), 0);
         let _ = buffer.present();
     }
 
@@ -224,6 +250,13 @@ impl App {
             return;
         };
         let down = ev.state == ElementState::Pressed;
+        // S48 D2: Caps Lock is SHIFT LOCK (not with `--usb-keyboard`, whose USB keyboard has the key).
+        if let (KeyCode::CapsLock, Some(caps)) = (code, &mut self.caps) {
+            if let Some(press) = caps.event(down) {
+                self.send(vec![press]);
+            }
+            return;
+        }
         if code == MOUSE_RELEASE_KEY && self.mouse.as_ref().is_some_and(|m| m.captured) {
             if down {
                 self.uncapture();
@@ -360,7 +393,11 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.leds.as_ref().is_some_and(|l| l.is(id)) {
+            self.led_window_event(id, event);
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::RedrawRequested => self.redraw(),
@@ -370,6 +407,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Focused(false) => self.release_all(),
+            WindowEvent::Focused(true) => self.focus_back(),
             WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => self.mouse_event(&event),
             WindowEvent::Resized(size) => {
                 if let Some(window) = &self.window {
@@ -414,8 +452,145 @@ impl ApplicationHandler for App {
             self.next_title = now + TITLE_EVERY;
             self.update_title();
         }
-        el.set_control_flow(ControlFlow::WaitUntil(self.next_poll.min(self.next_title)));
+        let mut wake = self.next_poll.min(self.next_title);
+        if let Some(leds) = &mut self.leds {
+            leds.poll(&self.ctl, now);
+            wake = wake.min(leds.next_poll);
+        }
+        el.set_control_flow(ControlFlow::WaitUntil(wake));
     }
+}
+
+impl App {
+    /// Events of the LED window: its own drawing and closing; keys and focus as in the main window.
+    fn led_window_event(&mut self, _id: WindowId, event: WindowEvent) {
+        match event {
+            // Only this window goes; the emulator runs on.
+            WindowEvent::CloseRequested => self.leds = None,
+            WindowEvent::RedrawRequested => {
+                let snap = *self.ctl.leds.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if let Some(leds) = &mut self.leds {
+                    leds.redraw(snap);
+                }
+            }
+            WindowEvent::Resized(_) => {
+                if let Some(leds) = &self.leds {
+                    leds.request_redraw();
+                }
+            }
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
+                if accepts(is_synthetic, event.state.is_pressed()) {
+                    self.key(&event);
+                }
+            }
+            WindowEvent::Focused(false) => self.release_all(),
+            WindowEvent::Focused(true) => self.focus_back(),
+            _ => {}
+        }
+    }
+
+    /// S48: a window of ours has the focus again: the host's Caps Lock may have changed while it had not.
+    fn focus_back(&mut self) {
+        if let Some(press) = self.caps.as_mut().and_then(|caps| caps.resync(keymap::host_caps_lock())) {
+            self.send(vec![press]);
+        }
+    }
+}
+
+/// S48 `--leds`: the second window, the machine's lights as `leds::LedRenderer` draws them, at the largest whole
+/// multiple of the picture's size that fits.
+struct LedWindow {
+    /// The picture's size in base pixels: the board's, fixed for the run.
+    base: (usize, usize),
+    renderer: LedRenderer,
+    window: Option<Rc<Window>>,
+    surface: Option<Surface<Rc<Window>, Rc<Window>>>,
+    pixels: Vec<u32>,
+    /// The lights last drawn, with `now_ms` cleared, so time alone redraws nothing.
+    drawn: Option<LedSnapshot>,
+    next_poll: Instant,
+}
+
+impl LedWindow {
+    fn new(board: Board, font: &[u8]) -> Self {
+        LedWindow {
+            base: leds::base_size(board),
+            renderer: LedRenderer::new(font),
+            window: None,
+            surface: None,
+            pixels: Vec::new(),
+            drawn: None,
+            next_poll: Instant::now(),
+        }
+    }
+
+    fn open(&mut self, el: &ActiveEventLoop) -> Result<()> {
+        let size = LogicalSize::new(self.base.0 as u32, self.base.1 as u32);
+        let attrs = Window::default_attributes()
+            .with_title("ue2emu — LEDs")
+            .with_inner_size(size)
+            .with_min_inner_size(size);
+        let window = Rc::new(el.create_window(attrs).context("LED window: create")?);
+        let context = softbuffer::Context::new(window.clone())
+            .map_err(|e| anyhow!("LED window: softbuffer context: {e}"))?;
+        let surface =
+            Surface::new(&context, window.clone()).map_err(|e| anyhow!("LED window: softbuffer surface: {e}"))?;
+        window.request_redraw();
+        self.surface = Some(surface);
+        self.window = Some(window);
+        Ok(())
+    }
+
+    fn is(&self, id: WindowId) -> bool {
+        self.window.as_ref().is_some_and(|w| w.id() == id)
+    }
+
+    fn request_redraw(&self) {
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    /// Ask for a picture when the published lights differ from the ones drawn.
+    fn poll(&mut self, ctl: &ControlHandle, now: Instant) {
+        if now < self.next_poll {
+            return;
+        }
+        self.next_poll = now + LED_POLL;
+        let snap = *ctl.leds.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.drawn != Some(LedSnapshot { now_ms: 0, ..snap }) {
+            self.request_redraw();
+        }
+    }
+
+    fn redraw(&mut self, snap: LedSnapshot) {
+        let (Some(window), Some(surface)) = (&self.window, &mut self.surface) else {
+            return;
+        };
+        let size = window.inner_size();
+        let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else {
+            return;
+        };
+        if surface.resize(w, h).is_err() {
+            return;
+        }
+        self.drawn = Some(LedSnapshot { now_ms: 0, ..snap });
+        let scale = led_scale((w.get(), h.get()), self.base);
+        let (pw, ph) = self.renderer.render(&snap, scale, &mut self.pixels);
+        let (pw, ph) = (pw as u32, ph as u32);
+        let at = (w.get().saturating_sub(pw) / 2, h.get().saturating_sub(ph) / 2);
+        let Ok(mut buffer) = surface.buffer_mut() else {
+            return;
+        };
+        put(&self.pixels, (pw, ph), &mut buffer, (w.get(), h.get()), at, LED_BACKGROUND);
+        let _ = buffer.present();
+    }
+}
+
+/// The largest whole multiple of `base` that fits a `win` window, at least 1.
+fn led_scale(win: (u32, u32), base: (usize, usize)) -> usize {
+    let fit = |w: u32, b: usize| w as usize / b.max(1);
+    fit(win.0, base.0).min(fit(win.1, base.1)).max(1)
 }
 
 /// S32: the host mouse as the USB mouse sees it: captured or not, the buttons held, and the fractions of motion and
@@ -542,9 +717,9 @@ fn aspect_snap(w: u32, h: u32, prev: (u32, u32), image: (u32, u32), min: (u32, u
     Some((nw, nh))
 }
 
-/// Copy the `size` image `src` into the `dst_size` surface at `at`, black around it.
-fn put(src: &[u32], size: (u32, u32), dst: &mut [u32], dst_size: (u32, u32), at: (u32, u32)) {
-    dst.fill(0);
+/// Copy the `size` image `src` into the `dst_size` surface at `at`, `around` around it.
+fn put(src: &[u32], size: (u32, u32), dst: &mut [u32], dst_size: (u32, u32), at: (u32, u32), around: u32) {
+    dst.fill(around);
     let ((w, h), (dw, dh), (x0, y0)) = (size, dst_size, at);
     let (w, h, dw, x0, y0) = (w as usize, h as usize, dw as usize, x0 as usize, y0 as usize);
     if src.len() < w * h || dst.len() < dw * dh as usize || x0 + w > dw || y0 + h > dh as usize {
@@ -636,7 +811,7 @@ mod tests {
     #[test]
     fn put_places_the_image_and_blacks_the_rest() {
         let mut dst = vec![0xFFu32; 4 * 3];
-        put(&[0x11, 0x22, 0x33, 0x44], (2, 2), &mut dst, (4, 3), (1, 1));
+        put(&[0x11, 0x22, 0x33, 0x44], (2, 2), &mut dst, (4, 3), (1, 1), 0);
         #[rustfmt::skip]
         let want = [
             0, 0,    0,    0,
@@ -644,7 +819,19 @@ mod tests {
             0, 0x33, 0x44, 0,
         ];
         assert_eq!(dst, want);
-        put(&[], (0, 0), &mut dst, (4, 3), (0, 0));
+        put(&[], (0, 0), &mut dst, (4, 3), (0, 0), 0);
         assert!(dst.iter().all(|&p| p == 0), "no frame yet: black");
+        put(&[], (0, 0), &mut dst, (4, 3), (0, 0), 0x15171B);
+        assert!(dst.iter().all(|&p| p == 0x15171B), "the LED window's ground");
+    }
+
+    /// S48: the LED picture at the largest whole multiple that fits, never below 1.
+    #[test]
+    fn led_window_scales_by_whole_multiples() {
+        assert_eq!(led_scale((900, 392), (900, 392)), 1);
+        assert_eq!(led_scale((1800, 784), (900, 392)), 2, "Retina");
+        assert_eq!(led_scale((2000, 800), (900, 392)), 2);
+        assert_eq!(led_scale((2700, 800), (900, 392)), 2, "the height decides");
+        assert_eq!(led_scale((400, 100), (900, 82)), 1, "smaller than the picture: 1, cropped");
     }
 }

@@ -13,8 +13,8 @@ use crate::absent::{AbsentConfig, AbsentMap, Block, Mode, NoAck};
 use crate::bus::{Access, SystemBus, IO_BIT, RAM_MASK};
 use crate::c64host::{C64Backend, C64CartSlot};
 use crate::devices::overlay::{Overlay, REG_TRANSPARENCY};
-use crate::devices::{self, c64::C64Port, itu::Itu, u64io::U64Io};
-use crate::host::{DisplaySnapshot, HostInput, Rocker, TrxOutput};
+use crate::devices::{self, bling::Bling, c64::C64Port, case_leds, itu::Itu, u64io::U64Io};
+use crate::host::{DisplaySnapshot, HostInput, LedSnapshot, Rocker, TrxOutput};
 use crate::io::IoDevice;
 use crate::loader;
 use crate::symbols::Symbols;
@@ -53,7 +53,8 @@ pub struct MachineConfig {
     pub sd_image: Option<PathBuf>,
     /// Devices on the USB hub ports (`devices::usb`). Advertising them needs `devices::usb::CAPAB_USB_HOST2`.
     pub usb: devices::usb::UsbConfig,
-    /// Which label this board wears: the Bling Board's presence bit, and nothing else (`devices::board::Board`).
+    /// Which label this board wears (`devices::board::Board`): with the C64U's Bling Board come its RX FIFO, IRQ and
+    /// SHIFT LOCK and the keyboard lighting (`devices::bling`, S48).
     pub board: devices::board::Board,
     /// Seed CFG_USERIF_ITYPE=1 (overlay UI) into blank flash config.
     pub overlay_ui: bool,
@@ -741,8 +742,9 @@ impl Machine {
     }
 
     /// Route host input to `devices::itu::Itu` / `devices::u64io::U64Io` / `devices::usb::Usb` /
-    /// `devices::c64::C64Port` / `devices::wifi::Wifi` (S42: the rocker, and with `--trx-io` the menu button). Matrix keys reach both keyboards, the overlay scanner and the C64 (TRX64 or the T0
-    /// stub's CIA1). Input for a device that is not installed is dropped.
+    /// `devices::c64::C64Port` / `devices::wifi::Wifi` (S42: the rocker, and with `--trx-io` the menu button) /
+    /// `devices::bling::Bling` (S48: the keyboard board's codes and SHIFT LOCK). Matrix keys reach both keyboards, the
+    /// overlay scanner and the C64 (TRX64 or the T0 stub's CIA1). Input for a device that is not installed is dropped.
     pub fn input(&mut self, ev: HostInput) {
         let (now, trx) = (self.bus.now, self.cfg.trx_io == TrxIo::On);
         let io = &mut self.bus.io;
@@ -756,6 +758,10 @@ impl Machine {
                 let own_keyboard = io.get::<Overlay>().is_some_and(|o| o.regs[REG_TRANSPARENCY] & 0x40 != 0);
                 if let Some(dev) = io.get_mut::<C64Port>().filter(|_| !(down && own_keyboard)) {
                     dev.set_key(row, col, down);
+                }
+                // S48: the keyboard board sends every key event, whoever owns the keyboard.
+                if let Some(dev) = io.get_mut::<Bling>() {
+                    dev.host_key(row, col, down);
                 }
             }
             HostInput::Joystick(lines) => {
@@ -796,6 +802,18 @@ impl Machine {
                 if let Some(dev) = io.get_mut::<C64Port>() {
                     dev.set_restore(held);
                 }
+                if let Some(dev) = io.get_mut::<Bling>() {
+                    dev.host_restore(held);
+                }
+            }
+            // S48: the board's codes and its lock, or the mechanical latch; left SHIFT follows in both matrices.
+            HostInput::ShiftLock => {
+                if let Some(dev) = io.get_mut::<Bling>() {
+                    dev.shift_lock_press();
+                }
+                if let Some(dev) = io.get_mut::<C64Port>() {
+                    dev.follow_shift_lock();
+                }
             }
             HostInput::UsbMouse { dx, dy, wheel, buttons } => {
                 if let Some(dev) = io.get_mut::<devices::usb::Usb>() {
@@ -808,8 +826,45 @@ impl Machine {
                 }
             }
         }
+        // S48: the keyboard board's RX FIFO raises ITU high IRQ 4 while it holds a byte and IRQEN is set.
+        if let Some(dev) = self.bus.io.get::<Bling>() {
+            self.bus.irq.set_high(devices::bling::IRQ_HIGH_BIT, dev.irq());
+        }
         // Input can schedule device events (e.g. a button pulse).
         self.next_deadline = self.bus.next_deadline();
+    }
+
+    /// S48: the machine's lights as they stand (docs/specs/S48-leds.md): case LEDs 1-3, the keyboard lighting
+    /// (`--board c64u`), the case strip while U64_LEDSTRIP_EN drives it, and SHIFT LOCK. With `--trx-io` the case LEDs
+    /// are wired as TRX64-Ultimate's top.v wires them (`case_leds::leds_trx`) and there are no LED engines
+    /// (`devices::bling`). Reads state only, so a frontend can take it every frame.
+    pub fn leds(&self) -> LedSnapshot {
+        let io = &self.bus.io;
+        let (bling, u64io, port) = (io.get::<Bling>(), io.get::<U64Io>(), io.get::<C64Port>());
+        let [(a_pwr, a_act), (b_pwr, b_act)] = port.map_or([(false, false); 2], C64Port::drive_lights);
+        let irq = port.is_some_and(C64Port::irq_line);
+        let busy = io.get::<Itu>().map(Itu::busy).unwrap_or_default();
+        let inputs = case_leds::Inputs { a_pwr, b_pwr, a_act, b_act, irq, ..Default::default() };
+        let inputs = inputs.with_busy(busy, self.bus.now);
+        let case_select = u64io.and_then(U64Io::caseled_select);
+        let case = if self.cfg.trx_io == TrxIo::On {
+            // The UE2 transmitters and video clock are always locked (`devices::hdmi_mode`).
+            case_leds::leds_trx(case_select, &inputs, [port.is_some_and(C64Port::c64_running), true])
+        } else {
+            case_leds::leds(case_select, &inputs, port.is_some_and(C64Port::cart_enabled))
+        };
+        LedSnapshot {
+            board: self.cfg.board,
+            case,
+            case_select,
+            keyboard: bling.filter(|b| b.installed()).map(Bling::keyboard_leds),
+            strip: bling
+                .filter(|b| b.engines() && u64io.is_some_and(U64Io::ledstrip_en))
+                .map(|b| *b.case_strip().frame()),
+            shift_locked: bling.is_some_and(Bling::locked),
+            lock_off: bling.is_some_and(Bling::lock_off),
+            now_ms: self.now_ms(),
+        }
     }
 
     /// Put USB mass storage on `backend` on the empty hub port `port` (1-based), e.g. a `--usb-dir` volume in a
@@ -1742,6 +1797,151 @@ mod tests {
         assert!(m.c64_cart_slot().is_none(), "the mock has no cartridge slot");
         mock.take();
         assert_eq!(m.display().c64.map(|f| f.width), Some(2));
+    }
+
+    /// S48: a C64U's keyboard board gets the host's keys as codes and raises ITU high IRQ 4; SHIFT LOCK holds left
+    /// SHIFT in the firmware's scan and in the C64 until `lock_off`; the snapshot carries the case LEDs, the keyboard
+    /// and the strip; C64_VOICE_ADSR reads the backend's envelopes.
+    #[test]
+    fn leds_and_the_keyboard_board() {
+        use crate::c64host::mock::{Call, Mock};
+        use crate::devices::board::Board;
+
+        let keys = |mock: &Mock| mock.take().into_iter().filter(|c| matches!(c, Call::Key(..))).collect::<Vec<_>>();
+        let cfg = MachineConfig { board: Board::C64U, ..cfg() };
+        let mut bus = SystemBus::new();
+        devices::install_all(&mut bus.io, &cfg);
+        let mut m = Machine::from_parts(cfg, bus, 0x30000, Symbols::empty());
+        let mock = Mock::default();
+        m.attach_c64(Box::new(mock.clone()));
+        mock.take();
+        let snap = m.leds();
+        assert_eq!((snap.board, snap.case, snap.case_select, snap.strip), (Board::C64U, [false; 3], None, None));
+        assert_eq!(snap.keyboard, Some([[0; 3]; crate::host::KEYBOARD_LEDS]));
+
+        // The firmware's IRQ setup, then a key: the FIFO holds its code and IRQ 4 is up.
+        m.bus.write8(0x1010_0803, 0x01);
+        m.bus.irq.high_en = 0x10;
+        m.input(HostInput::Key { row: 1, col: 2, down: true });
+        assert!(m.bus.irq.high_src & 0x10 != 0);
+        assert_eq!((m.bus.read8(0x1010_0802), m.bus.read8(0x1010_0800)), (0x84, 0x0A));
+        m.input(HostInput::Key { row: 1, col: 2, down: false });
+        m.bus.write8(0x1010_0801, 1);
+        assert_eq!(m.bus.read8(0x1010_0800), 0x55, "the last key up");
+        m.bus.write8(0x1010_0801, 1);
+        assert!(m.bus.irq.high_src & 0x10 == 0, "drained");
+        assert_eq!(mock.take(), [Call::Key(1, 2, true), Call::Key(1, 2, false)], "the C64 got the key as well");
+
+        // SHIFT LOCK: 0x41 and 0x55, the lock, left SHIFT in both matrices.
+        m.input(HostInput::ShiftLock);
+        assert_eq!(m.bus.read8(0x1010_0802), 0x86);
+        assert_eq!(mock.take(), [Call::Key(1, 7, true)]);
+        m.bus.io.get_mut::<U64Io>().unwrap().latch[0x0A] = !0x02;
+        assert_eq!(m.bus.io.get::<U64Io>().unwrap().peek8(0x0B), 0x7F);
+        let snap = m.leds();
+        assert!(snap.shift_locked && !snap.lock_off);
+        // The host's own left SHIFT comes and goes under the lock.
+        m.input(HostInput::Key { row: 1, col: 7, down: true });
+        m.input(HostInput::Key { row: 1, col: 7, down: false });
+        assert_eq!(mock.take(), []);
+        // keyboard_c64.cc's scan sets lock_off: the C64 follows at its next sync.
+        m.bus.write8(0x1010_0802, 0x01);
+        assert_eq!(m.bus.io.get::<U64Io>().unwrap().peek8(0x0B), 0xFF);
+        m.bus.read8(0x1010_0300);
+        assert_eq!(keys(&mock), [Call::Key(1, 7, false)]);
+        assert!(m.leds().lock_off);
+        m.bus.write8(0x1010_0802, 0x00);
+        m.input(HostInput::ShiftLock);
+        assert_eq!(keys(&mock), []);
+        assert!(!m.leds().shift_locked);
+
+        // Case LEDs: the menu's defaults, LED 1 On and LED 2 USB activity, stretched 50 ms; LED 3 the cartridge.
+        m.bus.write8(0x1010_040E, 0x70);
+        m.bus.write8(0x1000_0024, 0x01);
+        *mock.active.borrow_mut() = true;
+        assert_eq!(m.leds().case, [true, true, true]);
+        m.bus.write8(0x1000_0024, 0x00);
+        m.bus.now += case_leds::HOLD - 1;
+        assert_eq!(m.leds().case, [true, true, true], "stretched");
+        m.bus.now += 1;
+        assert_eq!((m.leds().case, m.leds().case_select), ([true, false, true], Some(0x70)));
+        m.bus.write8(0x1010_040E, 0xD0);
+        *mock.irq.borrow_mut() = true;
+        assert!(m.leds().case[1], "source 13, the IRQ line");
+
+        // The case strip: dark while LEDSTRIP_EN is 0, the frame the engine latched while it is 1.
+        for (off, v) in [(0x00, 0x10), (0x01, 0x20), (0x02, 0x30), (0xFE, 0x80), (0xFF, 0x00)] {
+            m.bus.write8(0x1010_0600 + off, v);
+        }
+        assert_eq!(m.leds().strip, None);
+        m.bus.write8(0x1010_040C, 0x01);
+        assert_eq!(m.leds().strip.map(|s| s[0]), Some([0x20, 0x10, 0x30]));
+
+        // C64_VOICE_ADSR(x) at 0x10180080 + x.
+        mock.envelopes.borrow_mut()[17] = 0xAB;
+        assert_eq!((m.bus.read8(0x1018_0091), m.bus.read8(0x1018_0080), m.bus.read8(0x1018_00A0)), (0xAB, 0, 0));
+    }
+
+    /// S48 D2: without the keyboard board (`--board u64ii`) SHIFT LOCK latches left SHIFT in the firmware's scan and in
+    /// the C64, and a second press lifts it; the snapshot has no keyboard and shows the latch.
+    #[test]
+    fn shift_lock_latches_left_shift_without_the_board() {
+        use crate::c64host::mock::{Call, Mock};
+
+        let cfg = cfg();
+        let mut bus = SystemBus::new();
+        devices::install_all(&mut bus.io, &cfg);
+        let mut m = Machine::from_parts(cfg, bus, 0x30000, Symbols::empty());
+        let mock = Mock::default();
+        m.attach_c64(Box::new(mock.clone()));
+        mock.take();
+        m.input(HostInput::ShiftLock);
+        assert_eq!(mock.take(), [Call::Key(1, 7, true)]);
+        m.bus.io.get_mut::<U64Io>().unwrap().latch[0x0A] = !0x02;
+        assert_eq!(m.bus.io.get::<U64Io>().unwrap().peek8(0x0B), 0x7F, "left SHIFT in the scan");
+        assert_eq!(m.bus.read8(0x1010_0802), 0, "no board to answer");
+        let snap = m.leds();
+        assert!(snap.shift_locked && !snap.lock_off && snap.keyboard.is_none());
+        m.input(HostInput::ShiftLock);
+        assert_eq!(mock.take(), [Call::Key(1, 7, false)]);
+        assert_eq!(m.bus.io.get::<U64Io>().unwrap().peek8(0x0B), 0xFF);
+        assert!(!m.leds().shift_locked);
+    }
+
+    /// S48 `--trx-io` (TRX64-Ultimate top.v and bling_io.v): until the selector is written LED 1 is the C64 out of
+    /// reset and LED 2 the locked video; LED 3 stays off with a cartridge; drive A counts as powered; no strip; the
+    /// keyboard is dark but for the amber lamp while locked.
+    #[test]
+    fn leds_with_trx_io() {
+        use crate::c64host::mock::Mock;
+        use crate::devices::board::Board;
+
+        let cfg = MachineConfig { board: Board::C64U, trx_io: TrxIo::On, ..cfg() };
+        let mut bus = SystemBus::new();
+        devices::install_all(&mut bus.io, &cfg);
+        let mut m = Machine::from_parts(cfg, bus, 0x30000, Symbols::empty());
+        assert_eq!(m.leds().case, [false, true, false], "no C64 yet: LED 1 dark");
+        let mock = Mock::default();
+        m.attach_c64(Box::new(mock.clone()));
+        *mock.active.borrow_mut() = true;
+        assert_eq!(m.leds().case, [true, true, false], "C64 running, video locked, LED 3 tied off");
+        m.bus.write8(0x1004_0000, 0x04);
+        assert_eq!(m.leds().case, [false, true, false], "C64 in reset");
+        m.bus.write8(0x1004_0000, 0x08);
+        // Source 2, drive A power, and source 15, drive B activity.
+        m.bus.write8(0x1010_040E, 0xF2);
+        assert_eq!((m.leds().case, m.leds().case_select), ([true, false, false], Some(0xF2)));
+        // The case strip: no engine to send it, its pins stay low.
+        m.bus.write8(0x1010_040C, 0x01);
+        m.bus.write8(0x1010_06FE, 0x80);
+        m.bus.write8(0x1010_06FF, 0x00);
+        assert_eq!(m.leds().strip, None);
+        let leds = m.leds().keyboard.unwrap();
+        assert!(leds.iter().all(|&c| c == [0; 3]));
+        m.input(HostInput::ShiftLock);
+        let snap = m.leds();
+        assert!(snap.shift_locked);
+        assert_eq!(snap.keyboard.unwrap()[70], devices::bling::TRX_LAMP);
     }
 
     #[test]

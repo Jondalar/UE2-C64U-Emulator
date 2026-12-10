@@ -23,6 +23,9 @@ shows up), accepted as a limit, **out of scope**, or **dropped**; an item withou
   instruction); Business BASIC's dynamic mode off. A hook the fix needs has to live in UE2. `carts.md`
 - **UDP video stream under NTSC:** which 240 of the 247 canvas lines the FPGA sends is not in any source; UE2 sends
   the middle ones (S34), not measured. `c64.md`
+- **`U64II_KEYB_JOY` after a firmware IPROG — bug, open (2026-12-10):** `C64Port::reset` rebuilds the port with new
+  joystick lines and does not hand them to `U64Io`, so after an IPROG the register reads the lines as they were
+  (`devices/c64.rs`, `power_up` keeps them, `reset` does not). Found during S48. `c64.md`
 - **Joystick swap on the C64 side:** the swap bit (`U64II_KEYB_JOY` bit 0) selects which port the menu reads, but
   the C64's two ports are not swapped (S36). The FPGA is closed; whether the same bit swaps the CIA's ports needs a
   device check. `c64.md`
@@ -30,7 +33,8 @@ shows up), accepted as a limit, **out of scope**, or **dropped**; an item withou
   modem): not modelled. A cartridge device like the freezers, so UE2's (2026-09-23). **Deferred:** C64 programs reach
   the network through UCI, which is enough for now. `carts.md`
 - **Audio.** Drive sounds (an FPGA sample player reading `snds1541.bin`) are **out of scope** (2026-09-24); tape
-  sounds have no source here; C64_VOICE_ADSR (the LED strip) and the UltiSID filter curves are dropped.
+  sounds have no source here; the UltiSID filter curves are dropped. C64_VOICE_ADSR (the LED strip's music modes)
+  reads UE2's own reSID engine of each UltiSID receiver (S48).
   `sid-audio.md`, `sampler.md`
 - **Disk surface.** An external surface with a write hook and the firmware's per-track bit time is not TRX64's
   (2026-09-23): UE2 keeps setting the image in and polling for written tracks; G64 tracks whose length differs from

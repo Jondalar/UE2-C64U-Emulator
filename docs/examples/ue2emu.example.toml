@@ -42,6 +42,9 @@ audio = "on"
 # ring = false
 # monitor-dir = "run"
 
+# The LED window beside the C64 picture (case LEDs, C64U keyboard lighting, LED strip).
+# leds = true
+
 # Without a window, stopping after a minute.
 # headless = true
 # max-seconds = 60

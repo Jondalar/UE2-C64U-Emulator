@@ -18,7 +18,8 @@ ue2-mcp — MCP server (JSON-RPC over stdio) for the UE2-C64U-Emulator.
 
 Start it from an MCP client (e.g. Claude Code .mcp.json); it takes no arguments.
 Tools: emu_start, emu_stop, emu_list, emu_console, emu_screen, emu_screenshot, emu_button, emu_key,
-emu_type, emu_wait, emu_expect, emu_rest, emu_control, emu_usb_sync, emu_cart_info, emu_cart_save.
+emu_type, emu_wait, emu_expect, emu_rest, emu_monitor, emu_control, emu_usb_sync, emu_cart_info, emu_cart_save,
+emu_leds.
 
 Environment (all optional):
   UE2_REPO           emulator checkout (run/)                        [default: repo containing this binary,

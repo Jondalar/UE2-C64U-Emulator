@@ -39,6 +39,7 @@
 | `key <name> [ms]` | Default 80 ms hold, then a 40 ms release gap. Names joined with `+` are a chord (`key cbm+z`): pressed in order 20 ms apart, held together, released at once. |
 | `hold <names>` / `release <names>` | Presses or lets go of matrix keys (`cbm`, `ctrl+c`) with no timed release; `release` also ends a `--hold-key`. |
 | `restore [ms]` | Holds RESTORE (default 80 ms): the C64's NMI and `U64_RESTORE_REG`, which reads 1 while it is held (S44: the MultiCore cores' menu hotkey, e.g. `hold ctrl`, `restore`, `release ctrl`). |
+| `shiftlock` | One press of SHIFT LOCK, as the window's Caps Lock: on `--board c64u` through the keyboard board, which toggles the lock; on `u64ii` the left SHIFT latch (S48). |
 | `type <text>` | Types the text through the keymap. |
 | `screen` | Prints `text_dump` of the current snapshot between `--- screen ---` markers. |
 | `usbkey <name> [ms]` | Holds a key of the USB keyboard (`--usb-keyboard`, `usb::usage_by_name`), default 80 ms, then the release gap. |
@@ -47,6 +48,8 @@
 | `usbmouse <dx> <dy> [buttons]` | Moves the USB mouse (`--usb-mouse`) and sets its buttons, bit 0 left, 1 right, 2 middle (S32). |
 | `usb-plug <port> image <path> \| keyboard \| mouse` / `usb-unplug <port>` | Puts a device on an empty hub port and plugs it in, or unplugs one and takes it away (S33); `--usb-dir` ports use `usb-replug`. |
 | `png <path>` | Renders the snapshot to a PNG (`png` crate), font from `ControlHandle::rom_dir` (`--roms`). |
+| `leds [json]` | Prints the LEDs as one line (case LEDs and their sources, the lamp, SHIFT LOCK and `lock_off`, the keyboard and strip colours), or with `json` as one JSON line with all 71 keyboard and 84 strip colours (S48). |
+| `leds-png <path>` | Writes the `--leds` window's picture at scale 2 as a PNG, headless and without `--leds` too (S48). |
 | `expect <text> [ms]` | Waits until `text_dump` contains the text; default timeout 5000 ms emulated. |
 | `expect-not <text> [ms]` | Waits until `text_dump` no longer contains the text. |
 | `expect-console <text> [ms]` | Waits until the console output after the previous `expect-console` match contains the text. |

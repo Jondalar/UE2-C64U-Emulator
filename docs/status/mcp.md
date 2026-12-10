@@ -121,6 +121,7 @@ Conventions:
 | `emu_expect` | `id`, `text`, `source?` (`screen`/`console`), `timeout_ms?` (10000), `since_offset?`, `ignore_case?`, `absent?`, `require_visible?` | `PASS:`/`FAIL:`, evidence (screen, or console around the match or its tail), JSON with `elapsed_ms`, `match_offset`, `next_offset` |
 | `emu_rest` | `id`, `path`, `method?` (GET), `body?`/`body_file?`, `content_type?`, `headers?`, `timeout_ms?` (20000), `save_body_to?` | `HTTP <status> <reason> (…)`, headers, body. Retries while the web server does not answer yet |
 | `emu_monitor` | `id`, `command` (one monitor command), `timeout_ms?` (60000) | the monitor's text: `r`, `m`, `d`, `bk`, `flow`, `help`, `device c64\|drive8\|fw` (S23). Needs a C64 in the instance. Run control: `g`, `z`/`step`, `n`, `ret`, `until`, `c64 halt\|go\|step`, `fw halt\|go\|step` (`docs/status/monitor.md`) |
+| `emu_leds` | `id` | JSON (S48): `board`, `now_ms`, `case` (LED 1-3), `case_select` (the selector, or null before the app writes it), `shift_locked`, `lock_off`, `keyboard` (71 `[r, g, b]`, LED 71 the lamp; null without the C64U keyboard board), `strip` (84 `[r, g, b]`; null while `U64_LEDSTRIP_EN` is 0 or without LED engines). `emu_control` with `shiftlock` presses SHIFT LOCK, with `leds-png <path>` writes the LED picture |
 | `emu_control` | `id`, `command` (one protocol line), `timeout_ms?` (60000) | raw result lines + `ok` |
 
 **Key names** (`emu_key`, control `key`):
@@ -209,7 +210,7 @@ Result on the upstream ELF (3.15): every step passed, 15 tools listed. Boot took
 answered on the first attempt after 5.7 s (DHCP and web server start). The server exited 0. After the `--cart-slot`
 merge the server lists 16 tools (the two build tools removed, `emu_usb_sync`, `emu_cart_info` and `emu_cart_save`
 added) and the smoke passes again; `cart_slot` together with `c64_roms` is checked in `docs/status/cart-slot.md`.
-S23 added `emu_monitor`: 17 tools.
+S23 added `emu_monitor`: 17 tools. S48 added `emu_leds`: 18 tools.
 
 With the web UI proxy (`http` = `--web-port`) the smoke passes unchanged: `rest_url` `http://127.0.0.1:56351`, the
 emulator's stderr `net: web UI http://127.0.0.1:56351/ (proxy to guest port 80 through 127.0.0.1:56355; …)`, and
