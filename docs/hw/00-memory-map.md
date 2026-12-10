@@ -144,10 +144,10 @@ Build defines: `-DRISCV -DU64=2 -DUSB2513 -DOS -DIOBASE=0x10000000 -DU2P_IO_BASE
 | 0x1010040C-0x1010040F | LEDSTRIP_EN, PWM_DUTY, CASELED_SELECT, ETHSTREAM_ENA (read-modify-write) | 03, 10 | latch + readback | same |
 | 0x10100500-0x10100513 / 0x10100540-0x10100553 | audio mixer / speaker mixer (write-only) | 03, 10 | WI | gains |
 | 0x10100580-0x10100589 | resampler DATA(32) / RESET / LABOR / FLUSH | 03, 10 | WI | ignore or store |
-| 0x10100600-0x101006FF | LED strip | 03 | WI | renderer |
+| 0x10100600-0x101006FF | LED strip, an LED engine (S48) | 03 | WI | LED engine (`devices/bling.rs`); RAZ/WI with `--trx-io` |
 | 0x10100700-0x10100708 | HW I2C master | 03 | R 0x701 = 0x00, R 0x700/0x704/0x705 = 0xFF, writes ignored | transaction engine + devices |
-| 0x10100800-0x10100803 | Blingboard keyboard RX (FW writes FLAGS, reads bit2) | 03, 05 | RAZ/WI | cosmetic |
-| 0x10100900 | Blingboard LEDs (never accessed) | 03 | — | — |
+| 0x10100800-0x10100803 | Blingboard keyboard RX: DATA, GET, FLAGS, IRQEN (S48) | 03, 05 | RAZ/WI | RX FIFO, SHIFT LOCK, ITU high IRQ 4 on `--board c64u` or with `--trx-io`; RAZ on `u64ii` |
+| 0x10100900-0x101009FF | Blingboard keyboard lighting, an LED engine (S48; the 1.1.0 app writes it, upstream never does) | 03 | — | LED engine; RAZ/WI with `--trx-io` |
 | 0x10140000-0x1014000D | overlay chargen registers (never read) | 05 | write latches | renderer inputs |
 | 0x10141000-0x10141FFF / 0x10142000-0x10142FFF | overlay screen RAM / colour RAM (read back by the FW) | 05 #12 | **4 K RAM each** | render source |
 | 0x10144000-0x1014401D | HDMI timing regs | 03, 05 | WI | framebuffer geometry |

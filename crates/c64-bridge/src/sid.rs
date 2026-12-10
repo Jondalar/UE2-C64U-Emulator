@@ -12,7 +12,8 @@
 //!   mixer's channel gains (S17 §2.2, §2.5).
 //! - **Readback.** TRX64 answers the 6502 for chip 0 (855 D3). For the other chips, whose models TRX64 does not tick,
 //!   and for the ARMSID in configuration mode, UE2 answers $1B/$1C through TRX64's host door (855 D5). Firmware DMA
-//!   reads go through UE2's own decode.
+//!   reads go through UE2's own decode. C64_VOICE_ADSR (S48) reads the envelope counters of each UltiSID receiver's
+//!   own reSID.
 //! - **Timing.** TRX64's write trace (855 D4) queues every write with its chip and cycle. With an [`AudioSink`] each is
 //!   applied at its cycle and reSID follows every `advance_to`; without one, CPU writes only set registers and a DMA
 //!   access clocks the gap.
@@ -121,6 +122,32 @@ const STREAM_TAP_CAP: usize = 2 * 48_000;
 
 /// reSID's clock until the machine's row says otherwise (TRX64 `ResidConfig` default, PAL).
 const CLOCK_HZ: u64 = PAL_CLOCK_FREQ as u64;
+
+/// S48: reSID's `SID::State` (sid.h:65-93) as [`Resid::capture_state`] copies it (resid_shim.cc `resid_read_state_h`):
+/// `char sid_register[0x20]`, then members of 4 bytes each (`reg8` to `reg24` are `unsigned int`, `cycle_count` is
+/// `int`, siddefs.h:64-70) up to `bool hold_zero[3]`, which is padded to 4 before `envelope_pipeline[3]`. The test
+/// `resid_state_layout` holds these against reSID.
+///
+/// `envelope_counter[3]` lies behind bus_value, bus_value_ttl, write_pipeline, write_address and voice_mask, and the ten
+/// per-voice arrays from `accumulator` to `exponential_counter_period`.
+const STATE_ENVELOPE_COUNTER: usize = 0x20 + 4 * (5 + 10 * 3);
+/// Behind `envelope_counter[3]`: `envelope_state[3]`, `hold_zero[3]` with its padding byte, `envelope_pipeline[3]`.
+const STATE_SIZE: usize = STATE_ENVELOPE_COUNTER + 4 * 3 + 4 * 3 + 4 + 4 * 3;
+
+/// S48: the envelope counters of the three voices of `resid`, voice `v` in byte `v`; 0 if its state is not the layout
+/// above. `read_state` reads $19-$1C through `SID::read` (sid.cc:381-383), so this sets the bus value as a read of $1C
+/// does.
+fn envelope_counters(resid: &Resid) -> u32 {
+    let state = resid.capture_state();
+    if state.len() != STATE_SIZE {
+        return 0;
+    }
+    let counter = |v: usize| {
+        let at = STATE_ENVELOPE_COUNTER + 4 * v;
+        u32::from_ne_bytes([state[at], state[at + 1], state[at + 2], state[at + 3]]) & 0xFF
+    };
+    counter(0) | counter(1) << 8 | counter(2) << 16
+}
 
 /// ARMSID "VI" answer: firmware version, shown as "%d.%d" (readParams, sid_device_armsid.cc:105-175). Any value serves.
 const ARMSID_VERSION: [u8; 2] = [3, 0];
@@ -367,6 +394,13 @@ impl Engine {
     }
 }
 
+/// S48: receiver and voice of C64_VOICE_ADSR(`x`), x = select * 4 + voice (u64.h:154), selects 0-3 UltiSID 1 A-D and
+/// 4-7 UltiSID 2 A-D. None for voice 3 of a select and past select 7.
+fn adsr_voice(x: u8) -> Option<(usize, usize)> {
+    let (select, voice) = (usize::from(x / 4), usize::from(x % 4));
+    (select < 8 && voice < 3).then(|| (ultisid_rx(select / 4, select % 4), voice))
+}
+
 /// S43: the UltiSID (0 or 1) receiver `rx` belongs to; socket 1 none.
 fn ultisid_of(rx: usize) -> Option<usize> {
     (rx != SOCKET1_RX).then(|| (rx - 1) / 4)
@@ -407,6 +441,9 @@ struct Engines {
     /// demand: a reSID read of $1B/$1C sets the bus value the write-only registers read back (sid.cc `read`), so it
     /// may only happen where it did before S20 — right after clocking, never after a write.
     cache: [u32; RECEIVERS],
+    /// S48: the three voices' envelope counters per receiver as of the last clocking ([`envelope_counters`]); 0 without
+    /// an engine and for one not clocked since it was built. Taken with [`Engines::cache`], for the same reason.
+    envelopes: [u32; RECEIVERS],
     /// S37: TRX64-Ultimate's `c64_mute`: every sample leaves as 0, to the sink and the tap alike.
     mute: bool,
     /// Emulator clocks × sample rate not yet turned into silence during the machine pause ([`Engines::gap`]).
@@ -428,6 +465,7 @@ impl Engines {
             audio: None,
             stream: None,
             cache: [0; RECEIVERS],
+            envelopes: [0; RECEIVERS],
             mute: false,
             gap_pace: 0,
             bypass: [false; 2],
@@ -444,11 +482,13 @@ impl Engines {
         match self.engines[rx].as_ref().map(|e| (e.model, e.filter, e.regs)) {
             Some((m, f, _)) if (m, f) == (model, filter) => {}
             Some((_, _, regs)) => {
-                self.engines[rx] = Some(Engine::build(model, filter, self.sample_rate, self.clock_hz, regs))
+                self.engines[rx] = Some(Engine::build(model, filter, self.sample_rate, self.clock_hz, regs));
+                self.envelopes[rx] = 0;
             }
             None => {
                 self.engines[rx] = Some(Engine::build(model, filter, self.sample_rate, self.clock_hz, [0; 0x19]));
                 self.order.push(rx);
+                self.envelopes[rx] = 0;
             }
         }
         self.cache[rx] = 1 << 16;
@@ -468,6 +508,7 @@ impl Engines {
         self.engines[rx] = None;
         self.order.retain(|&r| r != rx);
         self.cache[rx] = 0;
+        self.envelopes[rx] = 0;
     }
 
     /// One traced write to every receiver in `mask`.
@@ -573,12 +614,14 @@ impl Engines {
         }
     }
 
-    /// Refresh [`Engines::cache`] from the engines.
+    /// Refresh [`Engines::cache`] and [`Engines::envelopes`] from the engines. The envelopes come after the reads of
+    /// $1B/$1C: their capture reads $1C last as well, so it leaves the bus value as those did.
     fn cache_readback(&mut self) {
         for rx in 0..RECEIVERS {
             self.cache[rx] = self.engines[rx]
                 .as_ref()
                 .map_or(0, |e| 1 << 16 | u32::from(e.resid.read(0x1B)) << 8 | u32::from(e.resid.read(0x1C)));
+            self.envelopes[rx] = self.engines[rx].as_ref().map_or(0, |e| envelope_counters(&e.resid));
         }
     }
 
@@ -674,11 +717,13 @@ struct SendEngines(Engines);
 // the engines are built and used on one thread at a time.
 unsafe impl Send for SendEngines {}
 
-/// The SID worker's end: the command channel, the batch being filled, and the readback it publishes.
+/// The SID worker's end: the command channel, the batch being filled, and the readback and envelopes it publishes.
 struct Worker {
     tx: Option<SyncSender<Vec<Cmd>>>,
     batch: Vec<Cmd>,
     readback: Arc<[AtomicU32; RECEIVERS]>,
+    /// S48: [`Engines::envelopes`] as of the last batch.
+    envelopes: Arc<[AtomicU32; RECEIVERS]>,
     join: Option<JoinHandle<()>>,
 }
 
@@ -690,7 +735,8 @@ impl Worker {
         let engines = SendEngines(engines);
         let (tx, rx) = mpsc::sync_channel::<Vec<Cmd>>(Self::QUEUED_BATCHES);
         let readback: Arc<[AtomicU32; RECEIVERS]> = Arc::new(std::array::from_fn(|_| AtomicU32::new(0)));
-        let published = Arc::clone(&readback);
+        let envelopes: Arc<[AtomicU32; RECEIVERS]> = Arc::new(std::array::from_fn(|_| AtomicU32::new(0)));
+        let (published, published_envelopes) = (Arc::clone(&readback), Arc::clone(&envelopes));
         let join = thread::Builder::new()
             .name("ue2-sid".into())
             .spawn(move || {
@@ -727,10 +773,13 @@ impl Worker {
                     for (slot, value) in published.iter().zip(engines.readback()) {
                         slot.store(value, Ordering::Relaxed);
                     }
+                    for (slot, &value) in published_envelopes.iter().zip(&engines.envelopes) {
+                        slot.store(value, Ordering::Relaxed);
+                    }
                 }
             })
             .expect("spawning the SID worker");
-        Worker { tx: Some(tx), batch: Vec::new(), readback, join: Some(join) }
+        Worker { tx: Some(tx), batch: Vec::new(), readback, envelopes, join: Some(join) }
     }
 
     fn push(&mut self, cmd: Cmd) {
@@ -924,6 +973,30 @@ impl Sid {
 
     pub fn tap(&self) -> SidTap {
         SidTap
+    }
+
+    /// S48: C64_VOICE_ADSR(`x`) at cycle `clk`: the envelope counter of that voice in its UltiSID receiver's own reSID
+    /// ([`adsr_voice`]); 0 for voice 3 of a select, past select 7 and while the receiver has no engine. The engines catch
+    /// up to `clk` first, as for a DMA read. The worker answers from its last published batch: with a sink it follows
+    /// the C64 on every advance anyway.
+    pub fn voice_envelope(&mut self, x: u8, clk: u64) -> u8 {
+        if adsr_voice(x).is_none() {
+            return 0;
+        }
+        self.drain(self.clocking());
+        self.command(Cmd::ClockTo(clk));
+        self.finish();
+        self.peek_voice_envelope(x)
+    }
+
+    /// [`Sid::voice_envelope`] for a debugger: no clocking, the envelopes as of the last one (the worker's last batch).
+    pub fn peek_voice_envelope(&self, x: u8) -> u8 {
+        let Some((rx, voice)) = adsr_voice(x) else { return 0 };
+        let packed = match &self.host {
+            Host::Inline(engines) => engines.envelopes[rx],
+            Host::Worker(worker) => worker.envelopes[rx].load(Ordering::Relaxed),
+        };
+        (packed >> (8 * voice)) as u8
     }
 
     /// Apply the writes traced during the last run, then follow the C64 to cycle `clk` when a sink listens.
@@ -1809,6 +1882,23 @@ mod tests {
             sid.mixer_write(off, 0);
         }
         assert!(run(&mut sid, 100).iter().all(|&s| s == 0), "u64_mute_sids (u64_config.cc:1318-1331)");
+    }
+
+    /// S48: [`STATE_SIZE`] and [`STATE_ENVELOPE_COUNTER`] against reSID: the state is as long as computed, and the three
+    /// counters read there hold each voice's sustain level, voice 3's the one $1C reads.
+    #[test]
+    fn resid_state_layout() {
+        let mut resid = Resid::new(ResidConfig { sample_rate: 48_000.0, ..ResidConfig::default() });
+        assert_eq!(resid.state_size(), STATE_SIZE);
+        // Attack 0, decay 0, sustain 9, 5 and 12 (n * $11, envelope.cc `sustain_level`), gate on.
+        for (v, sustain) in [(0u8, 0x90), (1, 0x50), (2, 0xC0)] {
+            resid.write(7 * v + 5, 0x00);
+            resid.write(7 * v + 6, sustain);
+            resid.write(7 * v + 4, 0x11);
+        }
+        resid.emit(50_000);
+        assert_eq!(resid.read(0x1C), 0xCC, "voice 3 holds its sustain level");
+        assert_eq!(envelope_counters(&resid), 0xCC_55_99, "voices 1, 2 and 3");
     }
 
     /// Door tests run TRX64 itself: its bus read and peek reach [`answered`].

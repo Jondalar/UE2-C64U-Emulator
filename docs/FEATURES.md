@@ -17,6 +17,8 @@ One line per feature, as of 0.7.6 (TRX64 v0.14.8). Details: `docs/status/`, spec
 - RV32 CPU with idle skip; `--speed realtime|max`.
 - SPI flash image persists the configuration (`--flash`).
 - Menu overlay with the menu button and cursor keys; window or `--headless`.
+- LEDs (S48): case LEDs 1-3 with the menu's 16 sources, the C64U keyboard lighting and lamp, the LED strip; a second
+  window with `--leds`, or `leds` (text, JSON), `leds-png` and MCP `emu_leds`.
 - UART console, logged (`--log`).
 - WiFi module as a stub: identified, voltages and power settings, radio off and on, "Link Down". Network is Ethernet.
 
@@ -30,6 +32,8 @@ One line per feature, as of 0.7.6 (TRX64 v0.14.8). Details: `docs/status/`, spec
 ## Input
 
 - USB HID keyboard (`--usb-keyboard`), host keys mapped to the C64 matrix.
+- Caps Lock is SHIFT LOCK: on the C64U through its keyboard board, which lights the lamp; on the U64 the left SHIFT
+  latch (S48, control `shiftlock`).
 - USB HID mouse (`--usb-mouse`): 1351 on port 1, window capture, PageDown releases.
 - Joysticks on both control ports (`joy`, `joy-hold`, `joy-release`); port select as the firmware sets it.
 - Key chords and held keys (`key cbm+z`, `hold`, `release`, `--hold-key`).

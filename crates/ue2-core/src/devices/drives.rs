@@ -223,8 +223,14 @@ impl DriveRegs {
         }
     }
 
-    fn powered(&self) -> bool {
+    /// The drive is on: POWER bit 0, the `power` line (drive_registers.vhd).
+    pub fn powered(&self) -> bool {
         self.regs[POWER] & 0x01 != 0
+    }
+
+    /// S48: the drive's LED as of the last register access or 1 ms tick, whether or not the drive is powered.
+    pub fn led(&self) -> bool {
+        self.status.led
     }
 
     /// The lines the registers drive (drive_registers.vhd output assignments).

@@ -105,6 +105,21 @@ pub trait C64Backend {
     fn kill_cart(&mut self);
     /// C64_CARTRIDGE_ACTIVE bit 0.
     fn cart_active(&self) -> bool;
+    /// S48: the level on the C64 CPU's IRQ input, whatever its I flag (case LED sources 13 and 14).
+    fn irq_line(&self) -> bool {
+        false
+    }
+    /// S48: C64_VOICE_ADSR(`x`), the envelope level of voice `x % 4` of SID select `x / 4` (0-3 UltiSID 1 A-D, 4-7
+    /// UltiSID 2 A-D; u64.h:154) at the C64's current cycle: the backend may clock its SIDs up to it. Voice 3 of a
+    /// select, and an instance the backend runs no SID for, read 0.
+    fn voice_envelope(&mut self, _x: u8) -> u8 {
+        0
+    }
+    /// S48: [`C64Backend::voice_envelope`] without side effects, for a debugger: the level as the SIDs were last
+    /// clocked.
+    fn voice_envelope_peek(&self, _x: u8) -> u8 {
+        0
+    }
     /// C64_PALETTE RGB byte `off` of 16 × {R,G,B,pad}.
     fn set_palette_byte(&mut self, off: u8, val: u8);
     /// Host key at the `U64Io::set_key` matrix position.
@@ -730,6 +745,9 @@ pub(crate) mod mock {
         pub(crate) shadow: Rc<RefCell<super::SbShadow>>,
         /// S43: what `slot_status` returns.
         pub(crate) slot: Rc<RefCell<u32>>,
+        /// S48: what `irq_line` and `voice_envelope(x)` (and its peek) return.
+        pub(crate) irq: Rc<RefCell<bool>>,
+        pub(crate) envelopes: Rc<RefCell<[u8; 32]>>,
     }
 
     impl Mock {
@@ -789,6 +807,15 @@ pub(crate) mod mock {
         }
         fn cart_active(&self) -> bool {
             *self.active.borrow()
+        }
+        fn irq_line(&self) -> bool {
+            *self.irq.borrow()
+        }
+        fn voice_envelope(&mut self, x: u8) -> u8 {
+            self.voice_envelope_peek(x)
+        }
+        fn voice_envelope_peek(&self, x: u8) -> u8 {
+            self.envelopes.borrow().get(usize::from(x)).copied().unwrap_or(0)
         }
         fn set_palette_byte(&mut self, off: u8, val: u8) {
             self.push(Call::Palette(off, val));

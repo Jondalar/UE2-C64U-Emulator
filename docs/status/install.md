@@ -204,6 +204,7 @@ option.
 | `--speed realtime\|max` | Wall-clock pacing or as fast as the host allows; default `realtime` |
 | `--clocks-per-insn N` | Emulated 100 MHz clocks per instruction, at least 1; default 4 |
 | `--headless` | Run without a window |
+| `--leds` | A second window with the LEDs: case LEDs 1-3, with `--board c64u` the keyboard lighting and lamp, the LED strip (S48). Window mode only; `leds` and `leds-png` work without it. Caps Lock is SHIFT LOCK either way |
 | `--max-seconds S` | Stop after S wall-clock seconds |
 | `--script FILE` | Execute a control script (`docs/specs/S08-frontend-control.md`, `docs/status/tooling.md`) |
 | `--control ADDR` | Serve the TCP control protocol on ADDR, e.g. `127.0.0.1:6400` (`docs/status/mcp.md`, "Direct API") |

@@ -16,12 +16,12 @@
 //! | 0x07 | U64II_BLACKBOARD | 0x01 (assembly.cc:36; 00 §3 C14) | — |
 //! | 0x08-0x09 | HDMI_ENABLE / INT_CONNECTORS | 0 | latched |
 //! | 0x0A | U64II_KEYB_COL | 0 | matrix line select, active low |
-//! | 0x0B | U64II_KEYB_ROW | matrix return, see `set_key` (05 #9, #10; 00 §2 C18, C36) | 0xFF, no effect (keyboard_c64.cc:201-202) |
-//! | 0x0C-0x0F | LEDSTRIP_EN, PWM_DUTY, CASELED_SELECT, ETHSTREAM_ENA | latch (read-modify-write, data_streamer.cc:335, :410-414) | latched |
+//! | 0x0B | U64II_KEYB_ROW | matrix return, see `set_key`, with the SHIFT LOCK's left SHIFT (S48) (05 #9, #10; 00 §2 C18, C36) | 0xFF, no effect (keyboard_c64.cc:201-202) |
+//! | 0x0C-0x0F | LEDSTRIP_EN, PWM_DUTY, CASELED_SELECT, ETHSTREAM_ENA | latch (read-modify-write, data_streamer.cc:335, :410-414) | latched; LEDSTRIP_EN and CASELED_SELECT drive the case lights (S48, `Machine::leds`) |
 //!
 //! Offsets 0x10-0xFF read 0 and ignore writes. No interrupts (05 §Interrupts).
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use crate::c64host::CART_DETECT_NONE;
@@ -40,7 +40,11 @@ const BLACKBOARD: u32 = 0x07;
 const KEYB_COL: usize = 0x0A;
 const KEYB_ROW: u32 = 0x0B;
 const LEDSTRIP_EN: u32 = 0x0C;
+const CASELED_SELECT: u32 = 0x0E;
 const ETHSTREAM_ENA: u32 = 0x0F;
+
+/// Left SHIFT, `(row, col)` in the `set_key` convention: what a SHIFT LOCK holds (bling_keyboard.v, bit 15).
+pub const LEFT_SHIFT: (u8, u8) = (1, 7);
 
 /// HPD_CURRENT set, HPD_WASLOW clear (u64.h:96-97): the overlay UI needs bit 2 (ultimate.cc:183-187). S45 §7:
 /// `--screen none` reads 0, no monitor.
@@ -62,6 +66,11 @@ pub struct U64Io {
     pub restore: bool,
     /// S45 §7: a monitor is on the HDMI port (HPD_CURRENT).
     pub hpd: bool,
+    /// S48: the SHIFT LOCK holds left SHIFT (`devices::bling::Bling`, which owns it; `devices::install_all` shares
+    /// it). ORed into the matrix the scan reads, beside the host's own left SHIFT.
+    pub shift_lock: Arc<AtomicBool>,
+    /// S48: U64_CASELED_SELECT has been written since power-on. Until then case LEDs 1 and 2 are off.
+    caseled_set: bool,
 }
 
 impl Default for U64Io {
@@ -82,7 +91,26 @@ impl U64Io {
             cart_detect: Arc::new(AtomicU8::new(CART_DETECT_NONE)),
             restore: false,
             hpd: true,
+            shift_lock: Arc::new(AtomicBool::new(false)),
+            caseled_set: false,
         }
+    }
+
+    /// `ETHSTREAM_ENA`: one enable bit per UDP stream generator in the low nibble, the bus stream's mode in the
+    /// high one (u64.h:80, data_streamer.cc:410-414).
+    pub fn ethstream_ena(&self) -> u8 {
+        self.latch[ETHSTREAM_ENA as usize]
+    }
+
+    /// S48: U64_LEDSTRIP_EN bit 0: the case strip's pins are driven (led_strip.cc writes 0 or 1).
+    pub fn ledstrip_en(&self) -> bool {
+        self.latch[LEDSTRIP_EN as usize] & 0x01 != 0
+    }
+
+    /// S48: U64_CASELED_SELECT, low nibble case LED 1, high nibble LED 2 (u64_config.cc:1440-1448); None until the
+    /// firmware has written it.
+    pub fn caseled_select(&self) -> Option<u8> {
+        self.caseled_set.then_some(self.latch[CASELED_SELECT as usize])
     }
 
     /// Press/release a C64 matrix key. Positions outside 0..=7 are ignored.
@@ -97,12 +125,6 @@ impl U64Io {
     ///
     /// The U64 register names are the other way round: the COL register selects a `row`, and the ROW
     /// register returns `col` bits.
-    /// `ETHSTREAM_ENA`: one enable bit per UDP stream generator in the low nibble, the bus stream's mode in the
-    /// high one (u64.h:80, data_streamer.cc:410-414).
-    pub fn ethstream_ena(&self) -> u8 {
-        self.latch[ETHSTREAM_ENA as usize]
-    }
-
     pub fn set_key(&mut self, row: u8, col: u8, down: bool) {
         if row >= 8 || col >= 8 {
             return;
@@ -123,10 +145,13 @@ impl U64Io {
     }
 
     /// U64II_KEYB_ROW: a pure function of the COL latch and the pressed keys, so the firmware's
-    /// `do { row = *ROW; *COL = col; } while (row != *ROW)` loop terminates (keyboard_c64.cc:240-243).
+    /// `do { row = *ROW; *COL = col; } while (row != *ROW)` loop terminates (keyboard_c64.cc:240-243). S48: a SHIFT
+    /// LOCK that holds left SHIFT adds it to the pressed keys (bling_keyboard.v `keys = down | lock & !lock_off`).
     fn row_value(&self) -> u8 {
         let select = self.latch[KEYB_COL];
-        (0..8).filter(|&row| select & (1 << row) == 0).fold(0xFF, |v, row| v & !self.matrix[row])
+        let lock = if self.shift_lock.load(Ordering::Relaxed) { 1 << LEFT_SHIFT.1 } else { 0 };
+        let held = |row: usize| self.matrix[row] | if row == usize::from(LEFT_SHIFT.0) { lock } else { 0 };
+        (0..8).filter(|&row| select & (1 << row) == 0).fold(0xFF, |v, row| v & !held(row))
     }
 }
 
@@ -142,6 +167,9 @@ impl IoDevice for U64Io {
     fn write8(&mut self, off: u32, val: u8, _ctx: &mut IoCtx) {
         if let Some(latch) = self.latch.get_mut(off as usize) {
             *latch = val;
+        }
+        if off == CASELED_SELECT {
+            self.caseled_set = true;
         }
     }
 
@@ -310,6 +338,42 @@ mod tests {
             io.set_key(7, 7, true); // RUN/STOP = keymap_normal[63]
             assert_eq!(scan(&mut io, ctx), Some((63, 0)));
         });
+    }
+
+    /// S48: the SHIFT LOCK's left SHIFT is ORed into the scan with the host's own; a release of the host's key leaves
+    /// the lock's standing.
+    #[test]
+    fn shift_lock_adds_left_shift_to_the_scan() {
+        let mut io = U64Io::new();
+        let lock = io.shift_lock.clone();
+        with_ctx(|ctx| {
+            io.write8(COL, !(1 << 1), ctx);
+            assert_eq!(io.read8(KEYB_ROW, ctx), 0xFF);
+            lock.store(true, Ordering::Relaxed);
+            assert_eq!(io.read8(KEYB_ROW, ctx), 0x7F, "line 1, bit 7");
+            io.set_key(1, 7, true);
+            io.set_key(1, 7, false);
+            assert_eq!(io.read8(KEYB_ROW, ctx), 0x7F, "the host's release leaves the lock's");
+            io.write8(COL, !(1 << 6), ctx);
+            assert_eq!(io.read8(KEYB_ROW, ctx), 0xFF, "right SHIFT's line is not touched");
+            lock.store(false, Ordering::Relaxed);
+            io.write8(COL, 0x00, ctx);
+            assert_eq!(io.read8(KEYB_ROW, ctx), 0xFF);
+        });
+    }
+
+    /// S48: CASELED_SELECT counts as set from its first write on, whatever the value; LEDSTRIP_EN is bit 0.
+    #[test]
+    fn caseled_select_is_unset_until_written() {
+        let mut io = U64Io::new();
+        assert_eq!((io.caseled_select(), io.ledstrip_en()), (None, false));
+        with_ctx(|ctx| {
+            io.write8(CASELED_SELECT, 0x00, ctx);
+            assert_eq!(io.caseled_select(), Some(0x00));
+            io.write8(CASELED_SELECT, 0x40, ctx);
+            io.write8(LEDSTRIP_EN, 0x01, ctx);
+        });
+        assert_eq!((io.caseled_select(), io.ledstrip_en()), (Some(0x40), true));
     }
 
     /// CARTSLOT: U64_CART_DETECT reads the shared physical-port lines; writes do not change them.

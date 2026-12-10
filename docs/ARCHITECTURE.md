@@ -223,7 +223,7 @@ flowchart LR
 | Interface | Technology | Code | Doc |
 |---|---|---|---|
 | Command line, config file | clap; `run --config FILE.toml` | `crates/ue2emu/src/main.rs`, `config.rs` | [install.md](status/install.md) §3-4 |
-| Window and keys | winit 0.30 + softbuffer 0.4 | `window.rs`, `keymap.rs` | [Host side](#host-side) |
+| Window and keys | winit 0.30 + softbuffer 0.4; the `--leds` window drawn in software (`leds.rs`) | `window.rs`, `keymap.rs`, `leds.rs` | [Host side](#host-side), [S48](specs/S48-leds.md) |
 | Audio | cpal 0.15 (CoreAudio, ALSA, WASAPI), stereo; WAV writer | `audio.rs` | [sid-audio.md](status/sid-audio.md) |
 | Control | One command per line, from `--script` or TCP `--control` | `control.rs` | [S08](specs/S08-frontend-control.md), [tooling.md](status/tooling.md), [mcp.md](status/mcp.md) "Direct API" |
 | MCP | stdio JSON-RPC, `rmcp` 3.3; child processes over the TCP control protocol | `crates/ue2-mcp` | [mcp.md](status/mcp.md) |
@@ -298,6 +298,7 @@ flowchart LR
 | [S45](specs/S45-multicore-video.md) | The MultiCore host's video: HDMI modes, the mode request, the scaled pixel layer, `--screen`, `--edid` | — |
 | [S46](specs/S46-multicore-txu.md) | MultiCore update packages (.txu): `run --firmware X.txu`, `install --update X.txu`, the FPGA table | — |
 | [S47](specs/S47-c64u-flash-install.md) | The C64U's flash: W25Q128JV model, `--flash-chip`, the board model's FPGA type, `install --caps/--board` | — |
+| [S48](specs/S48-leds.md) | LEDs: case LEDs 1-3, the C64U keyboard board and SHIFT LOCK, keyboard lighting, the LED strip, the `--leds` window | — |
 
 ## 5. Building Block View
 
@@ -334,7 +335,7 @@ flowchart TD
 | `crates/ue2-net` | Host network backends behind `host::NetBackend`: libslirp user-mode networking (hand-written FFI, links the system libslirp: `SLIRP_LIB_DIR`, else /opt/homebrew/lib when it exists, else the linker's default paths; build.rs), vmnet.framework bridged mode (`vmnet`, block2 FFI), a client of lima's socket_vmnet daemon (`socket_vmnet`), the web UI proxy (`web_proxy`). |
 | `crates/ue2-vfat` | `--usb-dir`: FAT32 volume built from a host directory (fatfs crate), snapshot parser with a structure check, guest-to-host sync with its safety rules, host watcher (notify/FSEvents), worker thread ([usb-dir.md](status/usb-dir.md)). No emulator dependency beyond `usb::block::BlockBackend`. |
 | `crates/c64-bridge` | `Trx64Backend`: TRX64 (`trx64-core`, git dependency on https://github.com/Jondalar/TRX64 pinned by tag `v0.14.8`) as a `c64host::C64Backend`: `sid` (SID decode, ARMSID identity, one reSID per written receiver, stereo sample stream), `sampler` (Ultimate Audio, S16), `cart` and `cart_eeprom` (all_carts_v5.vhd, freezer.vhd and the GMOD2 EEPROM on guest DDR), `slot` (a cartridge in the physical expansion port: TRX64's mappers, flash boards on TRX64's flash and EEPROM chips, or `cart::CartLogic` fed from the CRT; bus sharing, bridge and CART_DETECT), `drive` (drives A and B on TRX64's drive positions as `c64host::C64Drive`s, 1541 or 1581), `wd177x` (the FPGA's WD177x for the 1581), `iec_proc` (the IEC processor on TRX64's IEC bus), `reu` (TRX64's REU store over guest DDR), `keys`, `video`, `clock`. The tag is pinned in `crates/c64-bridge/Cargo.toml`; re-run the tests and the C64 smokes before moving it. |
-| `crates/ue2emu` | Binary, `ue2emu run`, `ue2emu install` and `ue2emu settings`: CLI, `--config` TOML (`config`), emulation thread + pacing (`runner`), window (`window`, `keymap`), scripted/TCP control (`control`), network wiring (`net`), USB options (`usb`), `--usb-dir` controller (`usbdir`), SID audio out (`audio`: cpal and WAV), updater and `.txu` install (`install`), the board model (`ModelArgs`: `--board`, `--caps`, `--flash-chip`, S47), C64 ROMs into the flash image (`c64roms`, `--c64-roms`), physical cartridge write-back and `cart-info`/`cart-save` (`cartslot`, `--cart-slot`), GDB stub (`gdb`), the monitor (`monitor`, S23) and its VICE binary monitor port (`vice`, `--vice-monitor`), `--core` profile files (`coreprofile`) and the host app's core starts through the ICAP loader (`multicore`, S44). Cargo feature `trx64` (default) links c64-bridge. |
+| `crates/ue2emu` | Binary, `ue2emu run`, `ue2emu install` and `ue2emu settings`: CLI, `--config` TOML (`config`), emulation thread + pacing (`runner`), window (`window`, `keymap`), the LED window and `leds-png` picture (`leds`, S48), scripted/TCP control (`control`), network wiring (`net`), USB options (`usb`), `--usb-dir` controller (`usbdir`), SID audio out (`audio`: cpal and WAV), updater and `.txu` install (`install`), the board model (`ModelArgs`: `--board`, `--caps`, `--flash-chip`, S47), C64 ROMs into the flash image (`c64roms`, `--c64-roms`), physical cartridge write-back and `cart-info`/`cart-save` (`cartslot`, `--cart-slot`), GDB stub (`gdb`), the monitor (`monitor`, S23) and its VICE binary monitor port (`vice`, `--vice-monitor`), `--core` profile files (`coreprofile`) and the host app's core starts through the ICAP loader (`multicore`, S44). Cargo feature `trx64` (default) links c64-bridge. |
 | `crates/ue2-mcp` | Binary `ue2-mcp`: stdio MCP server that starts `ue2emu` instances and drives them through the TCP control protocol ([mcp.md](status/mcp.md)). No crate dependency on the emulator. |
 
 ### Level 2: ue2-core
@@ -374,7 +375,9 @@ The devices, by module:
 | Module | Windows | Model | Spec, status |
 |---|---|---|---|
 | `itu.rs` | `0x10000000-0x100000FF` | ITU register view on `IrqState`, ITU_TIMER, IRQ timer, ms timer, capability word, menu button, UART to the console | [S03](specs/S03-itu-uart.md), [fixes.md](status/fixes.md) §4 |
-| `board.rs` | U2PIO `0x10100000` (with the MDIO PHY), DDR2 PHY, CLOCKMEAS, audio mixer `0x10100500`, LED strip, Blingboard, MMCM `0x10200000` | T0 latches and constants, BOARDREV 0xB8. The mixer window moves to `C64Port` with S17 | [S04](specs/S04-board-t0.md), [S17](specs/S17-ultisid.md) §2.5 |
+| `board.rs` | U2PIO `0x10100000` (with the MDIO PHY), DDR2 PHY, CLOCKMEAS, MMCM `0x10200000` | T0 latches and constants, BOARDREV 0xB8; the `Board` label. The audio mixer `0x10100500` is `C64Port`'s (S17) | [S04](specs/S04-board-t0.md), [S17](specs/S17-ultisid.md) §2.5 |
+| `bling.rs` | `0x10100600`, `0x10100800`, `0x10100900` | The C64U keyboard board: RX FIFO, FLAGS, GET, IRQEN, ITU high IRQ 4, SHIFT LOCK; the two LED engines (case strip, keyboard lighting). With `--trx-io` the RX only | [S48](specs/S48-leds.md) |
+| `case_leds.rs` | — | Case LEDs 1-3 from `U64_CASELED_SELECT`, the drives, the busy flags, the IRQ line and `cart_en`; `Machine::leds` gathers them with the LED frames into a `LedSnapshot` | [S48](specs/S48-leds.md) |
 | `i2c.rs` | `0x10100700` | I2C master; an EDID EEPROM on channel 0 (1080p60 HDMI, or with `--screen` a monitor offering one mode, or none, or with `--edid` a given EDID); other addresses ACK and read 0xFF | [fixes.md](status/fixes.md) §5, [S45](specs/S45-multicore-video.md) |
 | `u64io.rs` | `0x10100400` | Keyboard matrix scan, U64II_KEYB_JOY (the selected port's lines, S36), HDMI HPD (low with `--screen none`, S45), CART_DETECT, U64_RESTORE_REG (RESTORE held, S44) | [S07](specs/S07-overlay-u64io-render.md), [S36](specs/S36-joystick.md) |
 | `overlay.rs` | `0x10140000-0x1014FFFF` | Chargen registers, screen and colour RAM, palette, `snapshot`; in a MultiCore run the mode request and the A/V register at 0x4F00-0x4F0C (the host's, or a large core's copy) | [S07](specs/S07-overlay-u64io-render.md), [S45](specs/S45-multicore-video.md) |
@@ -528,6 +531,8 @@ Level 2 of `ue2emu`: how the host reaches the machine and what it gets back.
   - `UsbMouse { dx, dy, wheel, buttons }` → the USB HID mouse (dropped without one)
   - `UsbPlug { port, connected }` → unplug or plug in the device on a hub port (`usb-replug`, `--usb-dir` replugs)
   - `Restore(held)` → the C64 NMI line
+  - `ShiftLock` → one press of SHIFT LOCK: on `--board c64u` codes 0x41 and 0x55 to the keyboard board, which toggles
+    the lock; on `--board u64ii` the left SHIFT latch in the matrix (S48)
 - **Audio** (`ue2emu::audio`, `--audio on|off`, `--audio-wav`): the emulation thread pushes the stereo samples into a
   150 ms ring that drops the oldest samples when full and plays silence on underrun, so `--speed max` never waits;
   the cpal stream lives in `EmuHandle` on the thread that spawned the emulation. The WAV gets every sample.
@@ -536,8 +541,12 @@ Level 2 of `ue2emu`: how the host reaches the machine and what it gets back.
   every 20 ms emulated without a C64 (S26). `render::Renderer` builds the image in the output mode the firmware
   programmed: the C64 frame cropped and scaled by the VIC cropper and the scalers, the overlay on top (overlay only
   without a C64); `render::text_dump` and `render::c64_text_dump` turn the overlay and the C64 screen into text.
+- **`LedSnapshot`** (`Machine::leds`, S48): case LEDs 1-3, the selector, SHIFT LOCK and `lock_off`, the keyboard's 71
+  colours and the strip's 84; published with the display. `leds::LedRenderer` draws it for the `--leds` window and
+  `leds-png`; `leds` prints it as one line or JSON.
 - **Window:** realtime, held to the rendered image's ratio on resize, opens at 768×576. F12 = menu button (with
-  `--trx-io` the rocker's up, S42), Page Up = RESTORE; with `--usb-mouse` a click captures the host mouse and Page Down lets it go. Other keys go to the matrix,
+  `--trx-io` the rocker's up, S42), Page Up = RESTORE, Caps Lock = SHIFT LOCK (macOS: each change, started from the
+  host's state; elsewhere each press); with `--leds` a second window shows the LEDs (S48); with `--usb-mouse` a click captures the host mouse and Page Down lets it go. Other keys go to the matrix,
   or with `--usb-keyboard` to the USB keyboard. `--hold-key` holds matrix keys from power-on until `release`.
 - **Control:** `--script file` or `--control 127.0.0.1:PORT`, one command per line (S08):
   `wait <ms>`, `button [ms]`, `rocker <gesture>`, `key <name>[+<name>…] [ms]`, `hold <keys>`, `release <keys>`, `type <text>`,
@@ -545,7 +554,7 @@ Level 2 of `ue2emu`: how the host reaches the machine and what it gets back.
   `joy-release <port>`, `screen`, `c64screen`, `png <path>`, `expect <text> [ms]`, `expect-not <text> [ms]`,
   `expect-console <text> [ms]`, `expect-c64 <text> [ms]`, `usb-sync [--force] [port]`, `usb-replug [--discard] [port]`,
   `usb-plug <port> image <path>|keyboard|mouse`, `usb-unplug <port>`, `monitor <cmd>`, `cart-info`, `cart-save <path>`,
-  `core absent|present`, `restore [ms]`, `quit`.
+  `core absent|present`, `restore [ms]`, `shiftlock`, `leds [json]`, `leds-png <path>`, `quit`.
   - `button`, `key`, `type`, `usbkey` and `joy` reach the emulation thread as one timed sequence (`Command::Inputs`,
     `control::InputTimeline`), so holds keep their emulated length at any host speed.
   - `expect*` poll the screen text or the console; a timeout prints the screen and fails with the line number, and
@@ -1107,7 +1116,7 @@ realtime with 2004 host forwards keeps 25 MIPS at about 24 % of one core ([e2e.m
 | The bridge drives TRX64 internals | A TRX64 change can break the build or behaviour; the pin, tests and C64 smokes guard it | [install.md](status/install.md) "TRX64 dependency" |
 | TRX64's UCI read advances `stalled_on_bus + 1` | UBoot64 stalls reading an existing file; reported to TRX64, not worked around | [xander-tests.md](status/xander-tests.md) |
 | Stops and DMA on instruction boundaries | STOP_MODE latched only, always "Frozen on Bad line"; raster-timed programs may glitch on freeze | [c64.md](status/c64.md), [carts.md](status/carts.md) |
-| SID gaps | RES/DIGI/filter curves, socket 2 chip, VOICE_ADSR; `$DE00-$DFFF` precedence unverified | [S17](specs/S17-ultisid.md) §3, §5 |
+| SID gaps | RES/DIGI/filter curves, socket 2 chip; `$DE00-$DFFF` precedence unverified | [S17](specs/S17-ultisid.md) §3, §5 |
 | Sampler gaps | No read pipeline, no memory contention, REU mirror answers a closed window | [sampler.md](status/sampler.md) |
 | Drives | 1541 and 1581; the 1571 is out of scope; the IEC processor's master mode (printer, UltiCopy) dropped; G64 tracks of odd length wrap at another rate than on hardware | [drive.md](status/drive.md) |
 | USB mouse POT conversion | Assumed as a 1351's, not measured on a device | [S32](specs/S32-usb-mouse.md) §4 |

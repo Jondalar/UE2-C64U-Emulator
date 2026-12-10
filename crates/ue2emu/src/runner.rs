@@ -9,7 +9,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
-use ue2_core::host::{DisplaySnapshot, HostInput};
+use ue2_core::host::{DisplaySnapshot, HostInput, LedSnapshot};
 use ue2_core::machine::{Machine, MachineConfig, RunExit};
 
 use ue2_vfat::DirSpec;
@@ -94,6 +94,8 @@ pub struct RunOptions {
     /// S44 phase B `--cor-dir`, `--core-dir`: the bundles an ICAP start is found among, and their profiles.
     pub cor_dir: Option<PathBuf>,
     pub core_dir: Option<PathBuf>,
+    /// S48 `--leds`: the LED window beside the C64 picture (window mode only).
+    pub leds: bool,
 }
 
 pub enum Command {
@@ -122,6 +124,8 @@ pub struct ControlHandle {
     pub commands: Sender<Command>,
     /// Latest display snapshot, published at every VIC picture, or every 20 ms emulated without a C64 (S26).
     pub display: Arc<Mutex<DisplaySnapshot>>,
+    /// S48: the machine's lights (`Machine::leds`), published with every display snapshot.
+    pub leds: Arc<Mutex<LedSnapshot>>,
     /// Emulated milliseconds since power-on.
     pub now_ms: Arc<AtomicU64>,
     /// False once the emulation thread has stopped.
@@ -166,6 +170,7 @@ pub fn spawn(cfg: MachineConfig, opts: &RunOptions) -> Result<EmuHandle> {
     let ctl = ControlHandle {
         commands,
         display: Arc::default(),
+        leds: Arc::default(),
         now_ms: Arc::default(),
         running: Arc::new(AtomicBool::new(true)),
         console: Arc::default(),
@@ -175,6 +180,7 @@ pub fn spawn(cfg: MachineConfig, opts: &RunOptions) -> Result<EmuHandle> {
     let speed_pct = Arc::new(AtomicU64::new(0));
     let emu = EmuThread {
         display: ctl.display.clone(),
+        leds: ctl.leds.clone(),
         now_ms: ctl.now_ms.clone(),
         console: ctl.console.clone(),
         mips: mips.clone(),
@@ -461,6 +467,7 @@ impl Drop for RunningFlag {
 /// The emulation thread's side of the shared handle state.
 struct EmuThread {
     display: Arc<Mutex<DisplaySnapshot>>,
+    leds: Arc<Mutex<LedSnapshot>>,
     now_ms: Arc<AtomicU64>,
     console: Arc<Mutex<ConsoleLog>>,
     mips: Arc<AtomicU64>,
@@ -573,6 +580,7 @@ impl EmuThread {
             let frame = machine.picture_counter();
             if display_due(frame, shown_frame, now_ms, next_display_ms) {
                 *self.display.lock().unwrap_or_else(PoisonError::into_inner) = machine.display();
+                *self.leds.lock().unwrap_or_else(PoisonError::into_inner) = machine.leds();
                 shown_frame = frame;
                 next_display_ms = now_ms + DISPLAY_PERIOD_MS;
             }

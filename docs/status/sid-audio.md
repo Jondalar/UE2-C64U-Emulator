@@ -250,9 +250,10 @@ both UltiSIDs at $D400, so the jingle runs three reSIDs. Without a sink CPU writ
   `--trx-io` (S43) the TRX bitstream's reSID8 control (CAPS3 b0, page 0 0x040-0x04D) reads back for the menus; only
   its bypass acts, reSID's filter off for every engine of that UltiSID. Filter source, 6581 base and offset,
   resonance and digis Auto are kept and shown, nothing more (owner, 2026-10-25). C64_VOICE_ADSR
-  still reads 0, so the LED strip sees no envelopes.
+  reads each UltiSID voice's envelope counter from UE2's own reSID engine of that receiver (S48).
 - Chip 0's OSC3/ENV3 for C64 programs come from TRX64's fastsid, not reSID. Chips 1 and up read reSID only as of its
-  last clocking: without an audio sink, the last DMA access.
+  last clocking: without an audio sink, the last DMA access or `C64_VOICE_ADSR` read. The firmware's LED task reads
+  that register in every pass, so headless the engines run at full rate (S48 §8).
 - Unverified: a SID at $DE00-$DFFF answers reads ahead of the expansion port (855 §7); which receiver answers a read
   several decode (S17 §5 Q1); whether the FPGA builds four instances per UltiSID (Q2). Monitor peeks of $DE00-$DFFF
   show the cartridge.

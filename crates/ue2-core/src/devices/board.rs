@@ -1,4 +1,5 @@
-//! U2PIO page, DDR2 PHY, CLOCKMEAS, mixers, LED strip, Blingboard, MMCM (T0).
+//! U2PIO page, DDR2 PHY, CLOCKMEAS, MMCM (T0), and the [`Board`] label. The LED strip and the keyboard board at
+//! 0x10100600-0x101009FF are `devices::bling` (S48).
 //! Also hosts [`RegTable`], the table-driven register window shared by the S04 device modules.
 //! Spec: docs/specs/S04-board-t0.md; the MDIO pins of the U2PIO page: docs/specs/S11-S14-later.md §S12.
 
@@ -151,16 +152,16 @@ const BOARDREV: u8 = 0x17 << 3;
 /// that wants to know asks that, not the revision.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Board {
-    /// No Bling Board. 3.15 reads the flag in one place, `LedStrip::setup_config_menu` (led_strip.cc:497).
+    /// No Bling Board: `BLING_RX_FLAGS` and the rest of its RX read 0, and SHIFT LOCK is the C64's mechanical latch
+    /// (`devices::bling`).
     #[default]
     U64II,
-    /// The Bling Board answers present. Its data, get and irqen registers stay unmodelled: 3.15 never reads them,
-    /// and the branches that do (`bling_board.cc`, `u64_config.cc`) are not in this firmware.
+    /// The Bling Board is fitted: its RX FIFO with FLAGS, GET, IRQEN and ITU high IRQ 4, the codes the keyboard sends
+    /// and its SHIFT LOCK (`devices::bling`, S48). The 1.1.0 app reads all of it (bling_board.cc); the upstream
+    /// firmware (the `firmware/1541ultimate` submodule) reads the presence bit only (led_strip.cc:497) and writes
+    /// `lock_off` around its key scan (keyboard_c64.cc:198).
     C64U,
 }
-
-/// `BLING_RX_FLAGS` with the presence bit set.
-const BLING_PRESENT: &[Span] = &[at(0x02, Reg::Const(0x04))];
 
 /// U2PIO_GET_MDIO / U2PIO_SET_MDC / U2PIO_SET_MDIO (u2p.h:66-68).
 const GET_MDIO: u32 = 0x06;
@@ -221,7 +222,7 @@ impl IoDevice for U2pio {
     crate::impl_as_any!();
 }
 
-pub fn install(map: &mut IoMap, cfg: &MachineConfig) {
+pub fn install(map: &mut IoMap, _cfg: &MachineConfig) {
     map.add(0x1010_0000, 0x100, Box::new(U2pio { table: RegTable::new("u2pio", U2PIO), phy: Phy::new() }));
     // DDR2 PHY: boot ROM only (00 §1b).
     add_table(map, 0x1010_0100, 0x100, "ddr2-phy", &[]);
@@ -230,17 +231,8 @@ pub fn install(map: &mut IoMap, cfg: &MachineConfig) {
     // MATRIX_KEYB 0x10100300 feeds the C64 keyboard: devices::c64 (docs/specs/S14-c64-trx64.md §5.6).
     // Audio mixer 0x500, speaker mixer 0x540, resampler 0x580: devices::c64, which hands the audio mixer to the backend
     // (docs/specs/S17-ultisid.md §2.5).
-    // LED strip data/map/intensity/start (led_strip.cc:150-154): write-only.
-    add_table(map, 0x1010_0600, 0x100, "led-strip", &[]);
-    // Blingboard RX: BLING_RX_FLAGS 0x10100802 reads 0 = not installed (led_strip.cc:497-501), or 0x04 for a
-    // C64U, which is the one thing that tells the two labels of this board apart ([`Board`]).
-    let bling = match cfg.board {
-        Board::U64II => &[][..],
-        Board::C64U => BLING_PRESENT,
-    };
-    add_table(map, 0x1010_0800, 0x100, "blingboard", bling);
-    // U64II_BLINGBOARD_LEDS: defined (u64.h:36), never accessed.
-    add_table(map, 0x1010_0900, 0x100, "blingboard-leds", &[]);
+    // The case strip's LED engine 0x600, the keyboard board's RX 0x800 and the keyboard lighting 0x900:
+    // devices::bling (S48), whose RX answers by [`Board`].
     // MMCM DRP words at 2·idx and MMCM_RESET 0x102000FF (u64ii_init.cc:213-228,266-267): write-only, no lock poll.
     add_table(map, 0x1020_0000, 0x100, "mmcm", &[]);
 }
@@ -327,20 +319,6 @@ mod tests {
         assert_eq!(rig.r8(0x1010_0006), 1, "GET_MDIO: line released, no PHY frame in progress");
     }
 
-    /// The Bling Board's presence bit is the only thing that separates a C64U from an Elite: the revision is 0x17
-    /// either way (product.cc:44,57-62; u64.h:35-43). `--board c64u` sets it, and nothing else moves.
-    #[test]
-    fn the_bling_board_answers_only_for_a_c64u() {
-        let mut elite = Rig::new(install);
-        assert_eq!(elite.r8(0x1010_0802), 0, "BLING_RX_FLAGS: no Bling Board");
-
-        let mut c64u = Rig::with_cfg(install, &MachineConfig { board: Board::C64U, ..cfg() });
-        assert_eq!(c64u.r8(0x1010_0802) & 0x04, 0x04, "BLINGBOARD_INSTALLED");
-        assert_eq!(c64u.r8(0x1010_000C) >> 3, 0x17, "the revision is the same board");
-        c64u.w8(0x1010_0802, 0);
-        assert_eq!(c64u.r8(0x1010_0802) & 0x04, 0x04, "a constant, not a latch");
-    }
-
     #[test]
     fn b5_usb_reset_latches() {
         let mut rig = Rig::new(install);
@@ -354,15 +332,14 @@ mod tests {
         assert_eq!(rig.r8(0x1010_000F), 1);
     }
 
-    /// MATRIX_KEYB and its 32-bit MATRIX_WASD_TO_JOY store moved to devices::c64 (c19_matrix_wasd_32bit_store).
+    /// MATRIX_KEYB and its 32-bit MATRIX_WASD_TO_JOY store moved to devices::c64 (c19_matrix_wasd_32bit_store); the LED
+    /// strip and the keyboard board to devices::bling.
     #[test]
     fn write_only_sinks_read_zero() {
         let mut rig = Rig::new(install);
-        rig.w8(0x1010_0600, 0x55);
         rig.w8(0x1020_00FF, 0xB3);
-        assert_eq!(rig.r8(0x1010_0600), 0);
         assert_eq!(rig.r8(0x1020_00FF), 0);
-        assert_eq!(rig.r8(0x1010_0802), 0, "Blingboard not installed");
+        assert!(rig.map.resolve(0x1010_0600).is_none() && rig.map.resolve(0x1010_0800).is_none());
     }
 
     #[test]

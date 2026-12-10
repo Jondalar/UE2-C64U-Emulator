@@ -10,6 +10,7 @@ mod multicore;
 mod gdb;
 mod install;
 mod keymap;
+mod leds;
 #[cfg(feature = "trx64")]
 mod monitor;
 mod net;
@@ -183,6 +184,11 @@ struct RunArgs {
     /// Run without a window
     #[arg(long)]
     headless: bool,
+    /// A second window with the machine's lights: case LEDs 1-3 and the case strip, with --board c64u also the
+    /// keyboard lighting and the SHIFT LOCK lamp (docs/specs/S48-leds.md). The control commands leds and leds-png work
+    /// without it
+    #[arg(long)]
+    leds: bool,
     /// Control script to execute (see docs/specs/S08-frontend-control.md)
     #[arg(long)]
     script: Option<PathBuf>,
@@ -404,6 +410,7 @@ fn run(a: RunArgs) -> Result<()> {
         ring: matches!(a.ring, RingArg::On),
         cor_dir: a.cor_dir,
         core_dir: a.core_dir,
+        leds: a.leds,
         monitor_dir: match a.monitor_dir {
             Some(dir) => {
                 if !dir.is_dir() {
@@ -416,6 +423,9 @@ fn run(a: RunArgs) -> Result<()> {
     };
 
     if a.headless {
+        if opts.leds {
+            eprintln!("--leds: no window with --headless; the control commands leds and leds-png show the lights");
+        }
         runner::run_headless(cfg, opts)
     } else {
         window::run_window(cfg, opts)

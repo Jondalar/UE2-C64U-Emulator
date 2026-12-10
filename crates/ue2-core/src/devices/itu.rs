@@ -58,6 +58,16 @@ const TIMER_STEP: u64 = CLOCK_HZ / 1_000_000 * 5;
 /// ITU_IRQ_TIMER_HI/LO reset value (itu.vhd:264).
 const IRQ_TIMER_VAL_RESET: u16 = 0x8000;
 
+/// The busy flags as the case LEDs see them (S48): ITU_USB_BUSY, and itu.vhd's `busy_led` = USB | SD | printer busy
+/// (itu.vhd:327), with the emulated clock each last fell, from which `devices::case_leds` stretches them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Busy {
+    pub usb: bool,
+    pub any: bool,
+    pub usb_fell: Option<u64>,
+    pub any_fell: Option<u64>,
+}
+
 pub struct Itu {
     pub capabilities: u32,
     pub menu_button: bool,
@@ -76,6 +86,14 @@ pub struct Itu {
     next_pulse: Option<u64>,
     /// Clock of the last `sync`, i.e. of the last access or tick: the time base of `peek8`.
     synced: u64,
+    /// Bit 0 of the last write to ITU_USB_BUSY, ITU_SD_BUSY and ITU_PRINTER_BUSY (itu.vhd:208-213): write-only
+    /// latches that light the busy LEDs.
+    usb_busy: bool,
+    sd_busy: bool,
+    printer_busy: bool,
+    /// Clock of the last fall of `usb_busy` and of `busy_led`.
+    usb_fell: Option<u64>,
+    any_fell: Option<u64>,
 }
 
 impl Itu {
@@ -92,12 +110,44 @@ impl Itu {
             irq_timer_frozen: 0,
             next_pulse: None,
             synced: 0,
+            usb_busy: false,
+            sd_busy: false,
+            printer_busy: false,
+            usb_fell: None,
+            any_fell: None,
         }
     }
 
     /// Host menu button (ITU_BUTTON_REG bit 6).
     pub fn set_menu_button(&mut self, pressed: bool) {
         self.menu_button = pressed;
+    }
+
+    /// S48: the busy flags and when they last fell, for the case LEDs.
+    pub fn busy(&self) -> Busy {
+        Busy { usb: self.usb_busy, any: self.busy_led(), usb_fell: self.usb_fell, any_fell: self.any_fell }
+    }
+
+    /// itu.vhd:327 `busy_led <= usb_busy or sd_busy or printer_busy`.
+    fn busy_led(&self) -> bool {
+        self.usb_busy || self.sd_busy || self.printer_busy
+    }
+
+    /// A write to one of the busy registers at clock `now`: bit 0 is the level (itu.vhd:208-213).
+    fn write_busy(&mut self, off: u32, val: u8, now: u64) {
+        let (usb, any) = (self.usb_busy, self.busy_led());
+        let level = val & 0x01 != 0;
+        match off {
+            USB_BUSY => self.usb_busy = level,
+            SD_BUSY => self.sd_busy = level,
+            _ => self.printer_busy = level,
+        }
+        if usb && !self.usb_busy {
+            self.usb_fell = Some(now);
+        }
+        if any && !self.busy_led() {
+            self.any_fell = Some(now);
+        }
     }
 
     /// ITU_TIMER: −1 per 5 µs down to 0, then holds (itu.vhd:101-105, 02 H2/H3, 00 B4).
@@ -218,9 +268,11 @@ impl IoDevice for Itu {
             // TX FIFO push; `\r` is stripped by the host console (02 §Console UART, 00 B1).
             o @ UART_FIRST..=UART_LAST if o & 0x03 == UART_DATA => ctx.console.push(val),
             IRQ_HIGH_EN => irq.high_en = val,
+            // S48: the busy LEDs, which the case LEDs show (devices::case_leds). They read 0 (itu.vhd:215-228).
+            o @ (USB_BUSY | SD_BUSY | PRINTER_BUSY) => self.write_busy(o, val, ctx.now),
             // Accepted without a modelled effect: EDGE (`g_edge_write => false`, ultimate_logic_32.vhd:508), UART
-            // GET/FLAGS/ICTRL (no RX, no overflow, no `g_impl_irq`), busy LEDs and misc_io (itu.vhd:206-213).
-            EDGE | USB_BUSY | SD_BUSY | MISC_IO | PRINTER_BUSY => {}
+            // GET/FLAGS/ICTRL (no RX, no overflow, no `g_impl_irq`) and misc_io (itu.vhd:211-212).
+            EDGE | MISC_IO => {}
             _ => {}
         }
     }
@@ -231,6 +283,13 @@ impl IoDevice for Itu {
 
     fn tick(&mut self, ctx: &mut IoCtx) {
         self.sync(ctx.now, ctx.irq);
+    }
+
+    /// S48: the busy latches go back to 0, as in itu.vhd's reset branch, and nothing is left to stretch. Only these:
+    /// the timers keep their state here, and the IRQ core is the machine's (`Machine::reconfigure`).
+    fn reset(&mut self) {
+        (self.usb_busy, self.sd_busy, self.printer_busy) = (false, false, false);
+        (self.usb_fell, self.any_fell) = (None, None);
     }
 
     crate::impl_as_any!();
@@ -536,6 +595,38 @@ mod tests {
         assert_eq!((r.irq.active(), r.itu.next_event()), (0, Some(start + TICK)), "a peek delivers no pulse");
         assert_eq!(r.rd(0x05), 0x01);
         assert_eq!([0x22, 0x23, 0x06].map(|o| r.itu.peek8(o)), [0x12, 0x38, 0], "a read moves the time base");
+    }
+
+    /// S48: bit 0 of USB/SD/printer busy is latched, `busy_led` is their OR, and each fall is stamped; the registers
+    /// read 0 and repeat with the block's decode.
+    #[test]
+    fn busy_flags_latch_bit_0_and_stamp_their_falls() {
+        let mut r = Rig::new();
+        assert_eq!(r.itu.busy(), Busy::default());
+        r.now = 1_000;
+        r.wr(0x24, 0x01);
+        r.wr(0x25, 0xFE);
+        assert_eq!(r.itu.busy(), Busy { usb: true, any: true, usb_fell: None, any_fell: None });
+        assert_eq!(r.rd(0x24), 0, "write-only");
+        r.now = 2_000;
+        r.wr(0x65, 0x01);
+        r.wr(0x24, 0x00);
+        let want = Busy { usb: false, any: true, usb_fell: Some(2_000), any_fell: None };
+        assert_eq!(r.itu.busy(), want, "SD keeps busy_led");
+        r.now = 3_000;
+        r.wr(0x25, 0x00);
+        assert_eq!(r.itu.busy().any_fell, Some(3_000));
+        r.now = 4_000;
+        r.wr(0x29, 0x03);
+        let want = Busy { usb: false, any: true, usb_fell: Some(2_000), any_fell: Some(3_000) };
+        assert_eq!(r.itu.busy(), want, "printer");
+        r.now = 5_000;
+        r.wr(0x29, 0x00);
+        r.wr(0x29, 0x00);
+        assert_eq!(r.itu.busy().any_fell, Some(5_000), "a write of the same level is no fall");
+        r.wr(0x24, 0x01);
+        r.itu.reset();
+        assert_eq!(r.itu.busy(), Busy::default(), "the FPGA reset clears them");
     }
 
     #[test]

@@ -28,6 +28,10 @@ What works, by milestone. Details are in the linked files.
   flash; the Commodore 1.1.0 application boots and opens its menu. Its network services ship disabled. A MultiCore
   `.txu` is checked and written as the host app does (S46). `--board c64u` is the measured C64U: XC7A50T and the
   W25Q128 flash (S47).
+- **LEDs** (`docs/specs/S48-leds.md`): case LEDs 1-3 from the menu's LED selector, the C64U keyboard board with SHIFT
+  LOCK (Caps Lock), keyboard lighting and the LED strip from their LED engines; a second window with `--leds`, `leds`,
+  `leds-png` and MCP `emu_leds`. Checked on 1.1.0 (`--board c64u`) and the upstream app; Alex checked the window
+  (2026-12-10).
 - **Speed** (60 s emulated at `--speed max`, upstream ELF, no flash, Apple M4): 6.0 s wall with `--c64 trx64`,
   0.74 s with `--c64 none`. Realtime headless with TRX64 takes about 19 % of one core.
 - **MultiCore** (`docs/specs/S44-multicore-cores.md`): a MultiCore core's application starts as its core from a
