@@ -91,6 +91,12 @@ voice x (adsr_multi.vhd `env_out`). Today ue2emu reads 0 there (gaps.md, Audio).
 
 - LED 3 as a free output: no register in the stock gateware drives it (§1). Needs gateware of one's own; ue2emu runs
   Gideon's register map only.
+- "Programmatic" LED mode (Alex, 2026-12-10: later, after a measurement). Upstream 3.15 (led_strip.cc, `6406b877`,
+  "untested") and the C64U's 1.2.1 (changelog-1.2.1.txt: "hands control of the keyboard and case lighting to programs
+  running on the C64"; rebuilt from its disassembly in jusii/prkl_ultimate `679d1b38f`, bling_board.cc and
+  led_strip_c64u.cc) set `C64_VIC_SPLIT` = 1 and a direct map, after which C64 writes to $D200-$D2FF reach the LED
+  data. ue2emu only latches `C64_VIC_SPLIT`. One 256-byte window and two engines on the C64U: how the gateware
+  splits it, and what $D200-$D2FF reads then, is in no source. To be measured on a C64U with 1.2.1 first.
 
 ## §5 Measure first
 
