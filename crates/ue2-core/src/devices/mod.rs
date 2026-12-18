@@ -15,6 +15,7 @@ pub mod overlay;
 pub mod rmii;
 pub mod sdcard;
 pub mod streams;
+pub mod trng;
 pub mod trx;
 pub mod trx_dbg;
 pub mod trx_engine;

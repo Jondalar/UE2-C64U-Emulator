@@ -7,7 +7,8 @@
 
 ## Scope
 
-- **Window:** `0x10060900-0x100609FF` (registers repeat per doc 04).
+- **Window:** `0x10060900-0x100609FF` (registers repeat per doc 04). With `--trx-io` the UART has
+  0x10060900-0x1006090F only; the rest of the page is S49's.
 - **Register model** per doc 04 T0 §1:
   - live status bits (H1);
   - `flowctrl` read-back with bit 7 = 0 (H3);
