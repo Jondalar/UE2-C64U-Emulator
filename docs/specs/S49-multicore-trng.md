@@ -1,7 +1,7 @@
 # S49 — The MultiCore host's random generator, and the TRX page around the WiFi UART
 
-**Status:** BUILT (2026-12-18). The register model, the page decode and a stub of the ESP32 boot control; T1-T4
-pass (§5).
+**Status:** BUILT (2026-12-18), released in 0.8.1. The register model, the page decode and a stub of the ESP32 boot
+control; T1-T5 pass (§5).
 **Repo:** UE2 (u64-emulator). Hardware reference, TRX64U-MultiCore (rel035-int, a61e580b5):
 - `host/trng.v`: the registers (`trng_core`'s read case).
 - `host/esp_ctl.v`: the ESP32 boot control's registers; `host/top.v` feeds it uart_dma's `boot` and `enable`
@@ -77,3 +77,6 @@ health test" in ue2emu, so the registry's TLS cannot be tested there.
 - T5 (2026-12-18, rel035-int adfdca0c5, `emu_t328.sh`, before D5): "tests/hostapp/emu_t328: all flows passed". The
   log has "https: DRBG seeded from TRNG" and "github.com: TLSv1.3 TLS1-3-AES-128-GCM-SHA256, the chain checked against
   the built-in roots". The F5 picture at 480p and 1080p shows "Download, 25 entries from trx64-mc/registry".
+- T5 again on v0.8.1 (7ddf3c56, by the MultiCore session, same host image): all flows pass at 480p60, 720p60 and
+  1080p60, with the repair flow. Of the 29 pictures only the header's version chip differs (the stamped commit). The
+  flow does not use the ESP32 boot control; no ESP32 update was run.
