@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use crate::bus::RAM_MASK;
 use crate::io::{IoCtx, IoDevice, IoMap, IO_GRAIN};
+use crate::devices::trng::Trng;
 use crate::host::Rocker;
 use crate::machine::{MachineConfig, TrxIo};
 use crate::time::CLOCKS_PER_MS;
@@ -162,6 +163,22 @@ pub struct Wifi {
     /// these holds and never reaches RAM; the closed U64-II top level is unknown (doc 04 open questions 1-2), so the
     /// normal machine has none.
     events: Option<Arc<EspButtons>>,
+    /// S49: the top level's decode of the page. Off is Gideon's: `ultimate_logic_32.vhd` hands the UART the whole page
+    /// (`i_split3` port 9, address bits 11:8) and `uart_dma` decodes bits 3:0, so the 16 bytes repeat. On (`--trx-io`)
+    /// is `ultimate_sys.vhd`'s: `r_wifi` is 0x10060900-0x1006090F only; the rest of the page reads 0 and drops writes
+    /// (`r_none`, `fixed_data` 0), except the MultiCore host's generator below. Its ESP32 boot control `r_esp` at
+    /// 0x10060910-0x1006091F is not modelled and answers the same way.
+    trx_page: bool,
+    /// S49: the MultiCore host's random generator at 0x10060920-0x1006092F (`r_trng`), in a MultiCore run only.
+    trng: Option<Trng>,
+}
+
+/// S49: what answers at an offset of the page.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Slot {
+    Uart,
+    Trng,
+    Zero,
 }
 
 impl Default for Wifi {
@@ -187,6 +204,34 @@ impl Wifi {
             ascii: Vec::new(),
             ctrl: U64Ctrl::default(),
             events: None,
+            trx_page: false,
+            trng: None,
+        }
+    }
+
+    /// S49: the block the top level decodes at `off`.
+    fn slot(&self, off: u32) -> Slot {
+        if !self.trx_page {
+            return Slot::Uart;
+        }
+        match off >> 4 {
+            0 => Slot::Uart,
+            2 if self.trng.is_some() => Slot::Trng,
+            _ => Slot::Zero,
+        }
+    }
+
+    /// Register reads (uart_dma.vhd:369-406). Reads have no side effects.
+    fn uart_peek(&self, off: u32) -> u8 {
+        match off & 0xF {
+            0x0 => self.divisor as u8,
+            // Only divisor(9:8) reads back, although three bits are written (uart_dma.vhd:376-377).
+            0x1 => ((self.divisor >> 8) & 0x03) as u8,
+            0x2 => self.status(),
+            0x3 => self.flow,
+            0x8 => self.rx_len as u8,
+            0x9 => (self.rx_len >> 8) as u8,
+            _ => 0,
         }
     }
 
@@ -342,14 +387,22 @@ impl IoDevice for Wifi {
         "wifi"
     }
 
+    /// The UART's reads have no side effects; the generator's +7 takes its word (S49).
     fn read8(&mut self, off: u32, _ctx: &mut IoCtx) -> u8 {
-        self.peek8(off)
+        match (self.slot(off), self.trng.as_mut()) {
+            (Slot::Trng, Some(trng)) => trng.read8(off),
+            _ => self.peek8(off),
+        }
     }
 
     /// Register writes (uart_dma.vhd:291-367). The block decodes `address(3 downto 0)` and repeats through the
     /// window. Multi-byte registers arrive as LE bytes in address order (wishbone2memio.vhd:148-175), so the +F
-    /// byte of `rx_addr` comes last and arms the receiver.
+    /// byte of `rx_addr` comes last and arms the receiver. Outside the UART's 16 bytes on the TRX bitstream a write is
+    /// dropped: the generator is read only (S49).
     fn write8(&mut self, off: u32, val: u8, ctx: &mut IoCtx) {
+        if self.slot(off) != Slot::Uart {
+            return;
+        }
         match off & 0xF {
             0x0 => self.divisor = (self.divisor & !0xFF) | u16::from(val),
             0x1 => self.divisor = (self.divisor & 0xFF) | (u16::from(val & 0x07) << 8),
@@ -386,16 +439,10 @@ impl IoDevice for Wifi {
         self.update_irq(ctx);
     }
 
-    /// Register reads (uart_dma.vhd:369-406). Reads have no side effects.
     fn peek8(&self, off: u32) -> u8 {
-        match off & 0xF {
-            0x0 => self.divisor as u8,
-            // Only divisor(9:8) reads back, although three bits are written (uart_dma.vhd:376-377).
-            0x1 => ((self.divisor >> 8) & 0x03) as u8,
-            0x2 => self.status(),
-            0x3 => self.flow,
-            0x8 => self.rx_len as u8,
-            0x9 => (self.rx_len >> 8) as u8,
+        match (self.slot(off), self.trng.as_ref()) {
+            (Slot::Uart, _) => self.uart_peek(off),
+            (Slot::Trng, Some(trng)) => trng.peek8(off),
             _ => 0,
         }
     }
@@ -417,10 +464,15 @@ impl IoDevice for Wifi {
     }
 
     /// Hardware reset (uart_dma.vhd:413-425). The module's settings survive (they model ESP32 NVS); frames in
-    /// flight belonged to the firmware instance that is gone. `g_events` is the bitstream's and stays.
+    /// flight belonged to the firmware instance that is gone. `g_events`, the page decode and the generator are the
+    /// bitstream's and stay; the generator restarts (S49).
     fn reset(&mut self) {
-        let (ctrl, events) = (std::mem::take(&mut self.ctrl), self.events.take());
-        *self = Wifi { ctrl, events, ..Wifi::new() };
+        let (ctrl, events, trx_page) = (std::mem::take(&mut self.ctrl), self.events.take(), self.trx_page);
+        let mut trng = self.trng.take();
+        if let Some(t) = trng.as_mut() {
+            t.reset();
+        }
+        *self = Wifi { ctrl, events, trx_page, trng, ..Wifi::new() };
     }
 
     crate::impl_as_any!();
@@ -675,12 +727,17 @@ fn rom_loader_reply(req: &[u8]) -> Vec<u8> {
     vec![1, op, 4, 0, 0, 0, 0, 0, status[0], status[1], 0, 0]
 }
 
-/// Maps the register window (0x10060900-0x100609FF; the 16-byte block repeats, doc 04 open question 6). With
-/// `--trx-io` the UART decodes the ESP32's events (S42).
+/// Maps the page 0x10060900-0x100609FF: on Gideon's bitstream the 16-byte block repeats through it (doc 04 open
+/// question 6). With `--trx-io` the UART decodes the ESP32's events (S42) and has its 16 bytes only; in a MultiCore
+/// run (`--icap` or `--core`) the host's random generator answers at 0x10060920 (S49).
 pub fn install(map: &mut IoMap, cfg: &MachineConfig) {
     let mut wifi = Wifi::new();
     if cfg.trx_io == TrxIo::On {
         wifi.events = Some(Arc::default());
+        wifi.trx_page = true;
+        if cfg.multicore_host() {
+            wifi.trng = Some(Trng::new());
+        }
     }
     map.add(WIFI_UART_BASE, IO_GRAIN, Box::new(wifi));
 }
@@ -1357,8 +1414,58 @@ mod tests {
 
         let mut b = Board::new();
         assert_eq!(b.rd(0xF2), b.rd(0x02));
+        assert_eq!(b.rd(0x20), b.rd(0x00), "Gideon's page: the UART at 0x10060920 too");
         b.wr(0x13, 0x04);
         assert_eq!(b.rd(0x03), 0x04);
+    }
+
+    /// S49: the TRX bitstream's page: the UART at +0x00-0x0F only, the MultiCore host's generator at +0x20-0x2F, the
+    /// rest 0 with writes dropped.
+    #[test]
+    fn wifi_trx_page_has_the_uart_16_bytes_and_the_trng() {
+        let page = |trx_io, icap| {
+            let mut cfg = MachineConfig::new(PathBuf::new(), PathBuf::new());
+            (cfg.trx_io, cfg.icap) = (trx_io, icap);
+            let mut map = IoMap::new();
+            install(&mut map, &cfg);
+            map
+        };
+        let (mut ram, mut irq, mut console) = (vec![0u8; RAM_SIZE], IrqState::new(), Vec::new());
+        let mut io = |map: &mut IoMap, off: u32, wr: Option<u8>| {
+            let (idx, off) = map.resolve(WIFI_UART_BASE + off).expect("page mapped");
+            let mut ctx = IoCtx { stall: 0, now: 0, pc: 0, ram: &mut ram, irq: &mut irq, console: &mut console };
+            match wr {
+                Some(v) => {
+                    map.devices[idx].write8(off, v, &mut ctx);
+                    0
+                }
+                None => map.devices[idx].read8(off, &mut ctx),
+            }
+        };
+
+        let mut host = page(TrxIo::On, true);
+        assert_eq!(io(&mut host, 0x00, None), DIVISOR_RESET_VALUE as u8, "the UART at +0");
+        assert_eq!((io(&mut host, 0x20, None), io(&mut host, 0x21, None)), (0x52, 1), "the generator's ID, version");
+        assert_eq!(io(&mut host, 0x22, None), 0x11, "READY | start-up passed");
+        assert_eq!(io(&mut host, 0x28, None), 81);
+        let words: Vec<u32> =
+            (0..4).map(|_| u32::from_le_bytes([0x24, 0x25, 0x26, 0x27].map(|o| io(&mut host, o, None)))).collect();
+        assert!(words.windows(2).any(|w| w[0] != w[1]), "+0x27 takes the word: {words:08x?}");
+        for off in [0x2B, 0x30, 0xF2] {
+            assert_eq!(io(&mut host, off, None), 0, "+{off:#x} reads 0");
+        }
+        io(&mut host, 0x13, Some(0x04));
+        io(&mut host, 0x10, Some(0x55));
+        assert_eq!(io(&mut host, 0x03, None), FLOW_RESET_VALUE, "a write at +0x13 is not the UART's flowctrl");
+        assert_eq!(io(&mut host, 0x00, None), DIVISOR_RESET_VALUE as u8, "nor +0x10 its divisor");
+        host.devices.iter_mut().for_each(|d| d.reset());
+        assert_eq!(io(&mut host, 0x20, None), 0x52, "the generator survives the FPGA reset");
+
+        let mut trx64 = page(TrxIo::On, false);
+        assert_eq!(io(&mut trx64, 0x00, None), DIVISOR_RESET_VALUE as u8, "the UART at +0");
+        for off in [0x10, 0x12, 0x20, 0x22, 0xF2] {
+            assert_eq!(io(&mut trx64, off, None), 0, "TRX64-Ultimate's page: +{off:#x} reads 0, no generator");
+        }
     }
 
     #[test]

@@ -1,0 +1,69 @@
+# S49 — The MultiCore host's random generator, and the TRX page around the WiFi UART
+
+**Status:** BUILT (2026-12-18). The register model and the page decode; T1-T4 pass (§5).
+**Repo:** UE2 (u64-emulator). Hardware reference, TRX64U-MultiCore (rel035-int, adfdca0c5):
+- `host/trng.v`: the registers (`trng_core`'s read case).
+- `host/ultimate_sys.vhd`: the decode. `r_wifi` is `a(23 downto 4) = X"06090"` (0x10060900-0x1006090F); `r_esp` is
+  `X"06091"` (the ESP32 boot control, `esp_ctl.v`); `r_trng` is `X"06092"` (0x10060920-0x1006092F). Every address
+  with no region is `r_none`: `ack_r` acknowledges it, `fixed_data` is 0.
+- `host/app/lib/trng_board.cc`: the app's reads. `trng_ok` wants ID 0x52 and FAIL clear. `raw_word` polls +2 for
+  READY and reads +4, +5, +6, then +7.
+
+Gideon's side: 1541ultimate `fpga/fpga_top/ultimate_fpga/vhdl_source/ultimate_logic_32.vhd`. `i_split3` (address bits
+11:8) gives the WiFi UART all of 0x0609xx (port 9). `uart_dma.vhd` decodes only `address(3 downto 0)`. TRX64-Ultimate
+`designs/c64_basic/ultimate_sys.vhd` has `r_wifi` at `X"06090"` and nothing else in the page.
+
+**Origin:** TRX64U-MultiCore session, 2026-12-18. The host's F5 Download screen shows "Random generator failed its
+health test" in ue2emu, so the registry's TLS cannot be tested there.
+
+---
+
+## §1 The problem
+
+- **P1 The read goes to the wrong block.** `wifi.rs` mapped the 256-byte page to the UART, and the UART's 16 bytes
+  repeated through all of it. The read of 0x10060920 got the UART's divisor low byte, not 0x52. On the TRX bitstreams
+  the UART has only 0x10060900-0x1006090F. A write at 0x10060910 (espflash_board.cc's ARM) changed the UART's divisor.
+- **P2 There is no generator.** The app's TLS takes its entropy from it (`trng_read`). The words must not be
+  predictable.
+- **P3 Only where the gateware has it.** The MultiCore host has the generator. TRX64-Ultimate and Gideon's bitstream
+  do not have it.
+
+## §2 Scenarios
+
+| # | Solves | Scenario | Test |
+|---|---|---|---|
+| T1 | P2 | The registers as `trng.v` reads them: ID 0x52, version 1, status 0x11, RCT_C 81, APT_C 824 (+9 0x38, +A 0x03). Every other address reads 0. Only bits 3:0 are decoded. | `trng::tests::trng_registers_as_trng_v_reads_them` |
+| T2 | P2 | +4..+6 and a peek do not take the word. A read of +7 takes it, and the next word is ready at once. The bytes are little endian. OS words change. | `trng::tests::trng_reading_7_takes_the_word_and_makes_the_next`, `trng_os_words_change` |
+| T3 | P2 | A source that stops: status 0x16 (FAIL, RCT, start-up passed), the data bytes read 0. Reset clears it. | `trng::tests::trng_a_stopped_source_fails_until_reset` |
+| T4 | P1, P3 | `--trx-io --icap`: the UART at +0x00-0x0F only. The generator is at +0x20, and its words change. +0x2B, +0x30 and +0xF2 read 0. A write at +0x10 or +0x13 does not reach the UART. The generator survives the FPGA reset. `--trx-io` without a MultiCore run: +0x10-0xFF read 0. Without `--trx-io`: +0x20 is the UART again. | `wifi::tests::wifi_trx_page_has_the_uart_16_bytes_and_the_trng`, `wifi_window_repeats_and_install_maps_it` |
+| T5 | P2 | The host app (rel035-int) gets past the F5 Download gate with `--trx-io=on --icap --net user`. | TRX64U-MultiCore `tests/hostapp/emu_t328.sh`, by hand |
+
+## §3 Decision
+
+- **D1 Inside `Wifi`.** The IO map decodes 256-byte grains (`IO_GRAIN`), so one device owns the page.
+  `Wifi::slot` chooses the block for an offset. Off `--trx-io` the UART answers everywhere (Gideon). On `--trx-io`
+  the UART answers at +0x00-0x0F, the generator at +0x20-0x2F when present, and 0 everywhere else, with writes
+  dropped. `map.get::<Wifi>()` is unchanged.
+- **D2 The register model is `devices/trng.rs` `Trng`.** It has the registers and no timing. The status is
+  READY | start-up passed from reset. A read of +7 takes the word and draws the next one from `getrandom::u32`,
+  the host OS's entropy. There is no seed, so no run can repeat another run's words. A failure of `getrandom`
+  becomes the repetition count test's failure (a stuck ring raises the same failure on the board): FAIL and RCT set,
+  no word, until reset.
+- **D3 Only in a MultiCore run** (`cfg.multicore_host()`: `--icap`, the host app, or `--core`, a core app on the
+  host's static part; both need `--trx-io`). `--trx-io` alone also stands for TRX64-Ultimate, whose decode has no
+  `r_trng`.
+- **D4 The FPGA reset keeps the generator** (it is the bitstream's) and restarts it like `rst`.
+
+## §4 Out
+
+- The ring oscillators, the health tests and their timing: no start-up delay (1024 samples × 128 clocks after reset).
+  No 32-sample refill after +7: READY is set again at once. The app polls +2 anyway.
+- The ESP32 boot control `esp_ctl.v` at 0x10060910 (ARM, the pin levels, ID 0xE5 at +2, version 1 at +3). It reads
+  0, as on a host gateware without it. `espflash_board.cc` then says the loader cannot be entered.
+
+## §5 Proof
+
+- `cargo test -p ue2-core --lib -- trng wifi`: 30 passed (T1-T4). `cargo test --workspace --locked`: all pass.
+- T5 (2026-12-18, rel035-int adfdca0c5, `emu_t328.sh`): "tests/hostapp/emu_t328: all flows passed". The log has "https:
+  DRBG seeded from TRNG" and "github.com: TLSv1.3 TLS1-3-AES-128-GCM-SHA256, the chain checked against the built-in
+  roots". The F5 picture at 480p and 1080p shows "Download, 25 entries from trx64-mc/registry".

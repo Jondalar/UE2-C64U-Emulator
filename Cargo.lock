@@ -2703,6 +2703,7 @@ version = "0.8.0"
 dependencies = [
  "anyhow",
  "cpp_demangle",
+ "getrandom 0.3.4",
  "object",
  "rv32",
  "sha2",
