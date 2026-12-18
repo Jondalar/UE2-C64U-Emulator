@@ -119,6 +119,34 @@ libslirp forward to guest port 80. That forward listens on a 127.0.0.1 port the 
   for the UI.
 - While the emulation is stopped (for example at a GDB breakpoint), responses wait, as with a plain forward.
 
+## A server resets the connection after its data (`--net user`)
+
+- **Problem.** A server may end a TCP connection with a reset instead of a close. GitHub's release download sometimes
+  did, about 80 s into MultiCore's 3.4 MB download of `c64scpu.cor`, after it had sent everything.
+  - libslirp had already read the whole response from the host socket. Up to 128 KiB of it was still waiting in its
+    buffer towards the guest (`so_snd`).
+  - On the reset libslirp resets the guest's connection at once and drops that buffer (`soread` → `tcp_drop`,
+    libslirp socket.c). The guest lost the last 60 KB.
+  - On a real network those bytes would already be on the wire and reach the guest before the reset.
+- **What UE2 does** (`UserNet::hold_ends`, crates/ue2-net/src/user.rs). `poll` reports a hangup or an error on a TCP
+  socket, libslirp still holds data for the guest there, and a peek finds nothing left to read. UE2 then hides that
+  socket's poll results from libslirp.
+  - The buffer is the SendQ column of `slirp_connection_info`: bytes sent or not yet sent, but unacknowledged.
+  - libslirp keeps sending its buffer as the guest acknowledges it.
+  - When the guest has acknowledged everything, libslirp sees the end and resets (or closes) the guest's connection.
+  - A guest that takes none of the data for 10 s gets the reset then.
+  - A plain close takes the same path. libslirp sends its FIN after the data anyway.
+- **Tests** (`user::tests`).
+  - `a_host_reset_reaches_the_guest_after_the_data`: a loopback server sends 8 KiB to a guest made of raw frames with
+    a 512-byte window, then resets (SO_LINGER 0). The guest gets every byte, then the reset.
+  - `a_host_reset_reaches_a_stalled_guest_after_the_stall_time` and `send_queues_come_from_the_tcp_rows`.
+  - Both reset tests fail without the hold.
+- **Real run** (MultiCore host app, `--net user`, `--speed realtime`, registry install of `c64scpu` 0.2.1).
+  - The server reset the connection again, about 80 s in. libslirp had read the response, the 14,926-byte tail last.
+  - UE2 held the reset for about 1.9 s, until the guest had acknowledged everything. Then libslirp reset the guest's
+    connection.
+  - The guest had all 3,417,344 bytes and wrote `/SD/cores/c64scpu.cor`. Before the fix it stopped at 3,356,509.
+
 ## Guest MAC per instance
 
 - The firmware builds its MAC from the flash unique ID (`RUID` 0x4B): `02:15:41:(u1^u5):(u2^u6):(u3^u7)`

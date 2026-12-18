@@ -162,6 +162,9 @@ extern "C" {
         guest_port: c_int,
     ) -> c_int;
     pub fn slirp_version_string() -> *const c_char;
+    /// A table of the instance's sockets, one row each (crate::user `parse_send_queues`), allocated with `g_malloc`;
+    /// the caller frees it.
+    pub fn slirp_connection_info(slirp: *mut Slirp) -> *mut c_char;
 }
 
 /// `slirp_pollfds_fill` on Unix, `slirp_pollfds_fill_socket` on Windows.
