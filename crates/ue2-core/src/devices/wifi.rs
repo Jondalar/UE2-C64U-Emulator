@@ -166,9 +166,12 @@ pub struct Wifi {
     /// S49: the top level's decode of the page. Off is Gideon's: `ultimate_logic_32.vhd` hands the UART the whole page
     /// (`i_split3` port 9, address bits 11:8) and `uart_dma` decodes bits 3:0, so the 16 bytes repeat. On (`--trx-io`)
     /// is `ultimate_sys.vhd`'s: `r_wifi` is 0x10060900-0x1006090F only; the rest of the page reads 0 and drops writes
-    /// (`r_none`, `fixed_data` 0), except the MultiCore host's generator below. Its ESP32 boot control `r_esp` at
-    /// 0x10060910-0x1006091F is not modelled and answers the same way.
+    /// (`r_none`, `fixed_data` 0), except the MultiCore host's ESP32 boot control and generator below.
     trx_page: bool,
+    /// S49: the MultiCore host's ESP32 boot control at 0x10060910-0x1006091F (`r_esp`, `esp_ctl.v`), in a MultiCore
+    /// run only: its +0 register (b0 ARM, b1 INV_BOOT, b2 INV_DIS). A stub: the registers read as `esp_ctl.v` reads
+    /// them, and the module model follows the flow bits whether ARM is set or not.
+    esp_ctl: Option<u8>,
     /// S49: the MultiCore host's random generator at 0x10060920-0x1006092F (`r_trng`), in a MultiCore run only.
     trng: Option<Trng>,
 }
@@ -177,9 +180,16 @@ pub struct Wifi {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Slot {
     Uart,
+    EspCtl,
     Trng,
     Zero,
 }
+
+/// S49: `esp_ctl.v`'s ID at +2 (`8'hE5`) and version at +3.
+const ESP_CTL_ID: u8 = 0xE5;
+const ESP_CTL_VERSION: u8 = 1;
+/// S49: `esp_ctl.v` +0, the bits a write sets (ARM, INV_BOOT, INV_DIS).
+const ESP_CTL_BITS: u8 = 0x07;
 
 impl Default for Wifi {
     fn default() -> Self {
@@ -205,6 +215,7 @@ impl Wifi {
             ctrl: U64Ctrl::default(),
             events: None,
             trx_page: false,
+            esp_ctl: None,
             trng: None,
         }
     }
@@ -216,8 +227,23 @@ impl Wifi {
         }
         match off >> 4 {
             0 => Slot::Uart,
+            1 if self.esp_ctl.is_some() => Slot::EspCtl,
             2 if self.trng.is_some() => Slot::Trng,
             _ => Slot::Zero,
+        }
+    }
+
+    /// S49: `esp_ctl.v`'s read case. The pin levels are uart_dma's boot (flowctrl b4) and enable (b5), each XOR its
+    /// polarity bit.
+    fn esp_ctl_peek(&self, reg: u8, off: u32) -> u8 {
+        let boot = (self.flow >> 4 & 1) ^ (reg >> 1 & 1);
+        let dis = (self.flow >> 5 & 1) ^ (reg >> 2 & 1);
+        match off & 0xF {
+            0 => reg,
+            1 => (reg & 1) << 2 | dis << 1 | boot,
+            2 => ESP_CTL_ID,
+            3 => ESP_CTL_VERSION,
+            _ => 0,
         }
     }
 
@@ -397,11 +423,16 @@ impl IoDevice for Wifi {
 
     /// Register writes (uart_dma.vhd:291-367). The block decodes `address(3 downto 0)` and repeats through the
     /// window. Multi-byte registers arrive as LE bytes in address order (wishbone2memio.vhd:148-175), so the +F
-    /// byte of `rx_addr` comes last and arms the receiver. Outside the UART's 16 bytes on the TRX bitstream a write is
-    /// dropped: the generator is read only (S49).
+    /// byte of `rx_addr` comes last and arms the receiver. Outside the UART's 16 bytes on the TRX bitstream only the
+    /// ESP32 boot control's +0 takes a write; the generator is read only (S49).
     fn write8(&mut self, off: u32, val: u8, ctx: &mut IoCtx) {
-        if self.slot(off) != Slot::Uart {
-            return;
+        match self.slot(off) {
+            Slot::Uart => {}
+            Slot::EspCtl if off & 0xF == 0 => {
+                self.esp_ctl = Some(val & ESP_CTL_BITS);
+                return;
+            }
+            _ => return,
         }
         match off & 0xF {
             0x0 => self.divisor = (self.divisor & !0xFF) | u16::from(val),
@@ -440,9 +471,10 @@ impl IoDevice for Wifi {
     }
 
     fn peek8(&self, off: u32) -> u8 {
-        match (self.slot(off), self.trng.as_ref()) {
-            (Slot::Uart, _) => self.uart_peek(off),
-            (Slot::Trng, Some(trng)) => trng.peek8(off),
+        match (self.slot(off), self.esp_ctl, self.trng.as_ref()) {
+            (Slot::Uart, ..) => self.uart_peek(off),
+            (Slot::EspCtl, Some(reg), _) => self.esp_ctl_peek(reg, off),
+            (Slot::Trng, _, Some(trng)) => trng.peek8(off),
             _ => 0,
         }
     }
@@ -464,15 +496,16 @@ impl IoDevice for Wifi {
     }
 
     /// Hardware reset (uart_dma.vhd:413-425). The module's settings survive (they model ESP32 NVS); frames in
-    /// flight belonged to the firmware instance that is gone. `g_events`, the page decode and the generator are the
-    /// bitstream's and stay; the generator restarts (S49).
+    /// flight belonged to the firmware instance that is gone. `g_events`, the page decode, the ESP32 boot control and
+    /// the generator are the bitstream's and stay; the boot control's register clears, the generator restarts (S49).
     fn reset(&mut self) {
         let (ctrl, events, trx_page) = (std::mem::take(&mut self.ctrl), self.events.take(), self.trx_page);
+        let esp_ctl = self.esp_ctl.map(|_| 0);
         let mut trng = self.trng.take();
         if let Some(t) = trng.as_mut() {
             t.reset();
         }
-        *self = Wifi { ctrl, events, trx_page, trng, ..Wifi::new() };
+        *self = Wifi { ctrl, events, trx_page, esp_ctl, trng, ..Wifi::new() };
     }
 
     crate::impl_as_any!();
@@ -729,13 +762,15 @@ fn rom_loader_reply(req: &[u8]) -> Vec<u8> {
 
 /// Maps the page 0x10060900-0x100609FF: on Gideon's bitstream the 16-byte block repeats through it (doc 04 open
 /// question 6). With `--trx-io` the UART decodes the ESP32's events (S42) and has its 16 bytes only; in a MultiCore
-/// run (`--icap` or `--core`) the host's random generator answers at 0x10060920 (S49).
+/// run (`--icap` or `--core`) the host's ESP32 boot control answers at 0x10060910 and its random generator at
+/// 0x10060920 (S49).
 pub fn install(map: &mut IoMap, cfg: &MachineConfig) {
     let mut wifi = Wifi::new();
     if cfg.trx_io == TrxIo::On {
         wifi.events = Some(Arc::default());
         wifi.trx_page = true;
         if cfg.multicore_host() {
+            wifi.esp_ctl = Some(0);
             wifi.trng = Some(Trng::new());
         }
     }
@@ -1419,8 +1454,8 @@ mod tests {
         assert_eq!(b.rd(0x03), 0x04);
     }
 
-    /// S49: the TRX bitstream's page: the UART at +0x00-0x0F only, the MultiCore host's generator at +0x20-0x2F, the
-    /// rest 0 with writes dropped.
+    /// S49: the TRX bitstream's page: the UART at +0x00-0x0F only, the MultiCore host's ESP32 boot control at
+    /// +0x10-0x1F and generator at +0x20-0x2F, the rest 0 with writes dropped.
     #[test]
     fn wifi_trx_page_has_the_uart_16_bytes_and_the_trng() {
         let page = |trx_io, icap| {
@@ -1454,12 +1489,19 @@ mod tests {
         for off in [0x2B, 0x30, 0xF2] {
             assert_eq!(io(&mut host, off, None), 0, "+{off:#x} reads 0");
         }
+        assert_eq!((io(&mut host, 0x12, None), io(&mut host, 0x13, None)), (0xE5, 1), "esp_ctl's ID, version");
+        assert_eq!(io(&mut host, 0x10, None), 0, "not armed after reset");
+        assert_eq!(io(&mut host, 0x11, None), 0x01, "flowctrl's reset value: boot 1, enable 0, not driven");
         io(&mut host, 0x13, Some(0x04));
         io(&mut host, 0x10, Some(0x55));
         assert_eq!(io(&mut host, 0x03, None), FLOW_RESET_VALUE, "a write at +0x13 is not the UART's flowctrl");
         assert_eq!(io(&mut host, 0x00, None), DIVISOR_RESET_VALUE as u8, "nor +0x10 its divisor");
+        assert_eq!(io(&mut host, 0x10, None), 0x05, "esp_ctl +0 keeps ARM, INV_BOOT, INV_DIS");
+        assert_eq!(io(&mut host, 0x11, None), 0x07, "driven; WIFI_DIS = enable 0 XOR INV_DIS 1; WIFI_BOOT = boot 1");
+        assert_eq!(io(&mut host, 0x13, None), 1, "+3 is read only");
         host.devices.iter_mut().for_each(|d| d.reset());
         assert_eq!(io(&mut host, 0x20, None), 0x52, "the generator survives the FPGA reset");
+        assert_eq!((io(&mut host, 0x10, None), io(&mut host, 0x12, None)), (0, 0xE5), "esp_ctl clears and stays");
 
         let mut trx64 = page(TrxIo::On, false);
         assert_eq!(io(&mut trx64, 0x00, None), DIVISOR_RESET_VALUE as u8, "the UART at +0");
