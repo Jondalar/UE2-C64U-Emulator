@@ -10,8 +10,8 @@ pub const TRNG_BASE: u32 = 0x1006_0920;
 
 /// +0, the ID (`8'h52`).
 pub const ID: u8 = 0x52;
-/// +1, the version (`8'h01`).
-pub const VERSION: u8 = 1;
+/// +1, the version (`8'h02`).
+pub const VERSION: u8 = 2;
 /// +2 b0 READY: a word is in +4..+7.
 pub const ST_READY: u8 = 0x01;
 /// +2 b1 FAIL: b2 | b3.
@@ -20,6 +20,8 @@ pub const ST_FAIL: u8 = 0x02;
 pub const ST_RCT: u8 = 0x04;
 /// +2 b4: the start-up test passed.
 pub const ST_STARTED: u8 = 0x10;
+/// +2 b5 GAP: samples were lost while the taken word waited. The model loses none, so it stays 0.
+pub const ST_GAP: u8 = 0x20;
 /// +8, the repetition count test's cut-off: `trng`'s parameter default `RCT_C = 81`.
 const RCT_C: u8 = 81;
 /// +9 / +A, the adaptive proportion test's cut-off, little endian: `APT_C = 824`.
@@ -132,7 +134,7 @@ mod tests {
     #[test]
     fn trng_registers_as_trng_v_reads_them() {
         let mut t = Trng::new();
-        assert_eq!((t.read8(0), t.read8(1)), (0x52, 1), "ID, version");
+        assert_eq!((t.read8(0), t.read8(1)), (0x52, 2), "ID, version");
         assert_eq!(t.read8(2), 0x11, "READY | start-up passed");
         assert_eq!((t.read8(8), t.read8(9), t.read8(0xA)), (81, 0x38, 0x03), "RCT_C 81, APT_C 824");
         for off in [3, 0xB, 0xC, 0xD, 0xE, 0xF] {
@@ -152,6 +154,7 @@ mod tests {
         assert_eq!(word(&mut t), 0x1223_3445, "the next word after +7");
         assert_eq!(word(&mut t), 0x1324_3546);
         assert_eq!(t.read8(2), 0x11, "ready again at once");
+        assert_eq!(t.read8(2) & ST_GAP, 0, "no sample lost");
     }
 
     #[test]

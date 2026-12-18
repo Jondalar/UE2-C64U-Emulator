@@ -2,7 +2,7 @@
 
 **Status:** BUILT (2026-12-18). The register model, the page decode and a stub of the ESP32 boot control; T1-T4
 pass (§5).
-**Repo:** UE2 (u64-emulator). Hardware reference, TRX64U-MultiCore (rel035-int, adfdca0c5):
+**Repo:** UE2 (u64-emulator). Hardware reference, TRX64U-MultiCore (rel035-int, a61e580b5):
 - `host/trng.v`: the registers (`trng_core`'s read case).
 - `host/esp_ctl.v`: the ESP32 boot control's registers; `host/top.v` feeds it uart_dma's `boot` and `enable`
   (flowctrl b4 and b5, 1541ultimate `uart_dma.vhd:318-319`, reset 1 and 0 at :414-415).
@@ -38,7 +38,7 @@ health test" in ue2emu, so the registry's TLS cannot be tested there.
 
 | # | Solves | Scenario | Test |
 |---|---|---|---|
-| T1 | P2 | The registers as `trng.v` reads them: ID 0x52, version 1, status 0x11, RCT_C 81, APT_C 824 (+9 0x38, +A 0x03). Every other address reads 0. Only bits 3:0 are decoded. | `trng::tests::trng_registers_as_trng_v_reads_them` |
+| T1 | P2 | The registers as `trng.v` reads them: ID 0x52, version 2, status 0x11 (GAP 0), RCT_C 81, APT_C 824 (+9 0x38, +A 0x03). Every other address reads 0. Only bits 3:0 are decoded. | `trng::tests::trng_registers_as_trng_v_reads_them` |
 | T2 | P2 | +4..+6 and a peek do not take the word. A read of +7 takes it, and the next word is ready at once. The bytes are little endian. OS words change. | `trng::tests::trng_reading_7_takes_the_word_and_makes_the_next`, `trng_os_words_change` |
 | T3 | P2 | A source that stops: status 0x16 (FAIL, RCT, start-up passed), the data bytes read 0. Reset clears it. | `trng::tests::trng_a_stopped_source_fails_until_reset` |
 | T4 | P1, P3, P4 | `--trx-io --icap`: the UART at +0x00-0x0F only. The boot control at +0x10: ID 0xE5 and version 1 at +0x12/+0x13, +0x10 0 and +0x11 0x01 after reset (flowctrl's boot 1, enable 0, not driven); a write of 0x55 at +0x10 reads back 0x05 there and 0x07 at +0x11; +0x13 is read only. The generator is at +0x20, and its words change. +0x2B, +0x30 and +0xF2 read 0. A write at +0x10 or +0x13 does not reach the UART. The FPGA reset clears +0x10 and keeps both blocks. `--trx-io` without a MultiCore run: +0x10-0xFF read 0. Without `--trx-io`: +0x20 is the UART again. | `wifi::tests::wifi_trx_page_has_the_uart_16_bytes_and_the_trng`, `wifi_window_repeats_and_install_maps_it` |
@@ -52,9 +52,9 @@ health test" in ue2emu, so the registry's TLS cannot be tested there.
   0 everywhere else, with writes dropped. `map.get::<Wifi>()` is unchanged.
 - **D2 The register model is `devices/trng.rs` `Trng`.** It has the registers and no timing. The status is
   READY | start-up passed from reset. A read of +7 takes the word and draws the next one from `getrandom::u32`,
-  the host OS's entropy. There is no seed, so no run can repeat another run's words. A failure of `getrandom`
-  becomes the repetition count test's failure (a stuck ring raises the same failure on the board): FAIL and RCT set,
-  no word, until reset.
+  the host OS's entropy. No sample is lost while a word waits, so GAP (+2 b5) stays 0. There is no seed, so no run
+  can repeat another run's words. A failure of `getrandom` becomes the repetition count test's failure (a stuck ring
+  raises the same failure on the board): FAIL and RCT set, no word, until reset.
 - **D3 Only in a MultiCore run** (`cfg.multicore_host()`: `--icap`, the host app, or `--core`, a core app on the
   host's static part; both need `--trx-io`). `--trx-io` alone also stands for TRX64-Ultimate, whose decode has no
   `r_esp` and no `r_trng`.
