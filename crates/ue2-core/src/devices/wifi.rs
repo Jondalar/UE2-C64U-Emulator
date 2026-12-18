@@ -1480,7 +1480,7 @@ mod tests {
 
         let mut host = page(TrxIo::On, true);
         assert_eq!(io(&mut host, 0x00, None), DIVISOR_RESET_VALUE as u8, "the UART at +0");
-        assert_eq!((io(&mut host, 0x20, None), io(&mut host, 0x21, None)), (0x52, 1), "the generator's ID, version");
+        assert_eq!((io(&mut host, 0x20, None), io(&mut host, 0x21, None)), (0x52, 2), "the generator's ID, version");
         assert_eq!(io(&mut host, 0x22, None), 0x11, "READY | start-up passed");
         assert_eq!(io(&mut host, 0x28, None), 81);
         let words: Vec<u32> =
