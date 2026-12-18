@@ -299,7 +299,7 @@ flowchart LR
 | [S46](specs/S46-multicore-txu.md) | MultiCore update packages (.txu): `run --firmware X.txu`, `install --update X.txu`, the FPGA table | — |
 | [S47](specs/S47-c64u-flash-install.md) | The C64U's flash: W25Q128JV model, `--flash-chip`, the board model's FPGA type, `install --caps/--board` | — |
 | [S48](specs/S48-leds.md) | LEDs: case LEDs 1-3, the C64U keyboard board and SHIFT LOCK, keyboard lighting, the LED strip, the `--leds` window | — |
-| [S49](specs/S49-multicore-trng.md) | The MultiCore host's random generator at 0x10060920, and the TRX page around the WiFi UART | — |
+| [S49](specs/S49-multicore-trng.md) | The MultiCore host's random generator at 0x10060920, a stub of its ESP32 boot control at 0x10060910, and the TRX page around the WiFi UART | — |
 
 ## 5. Building Block View
 
@@ -387,7 +387,7 @@ The devices, by module:
 | `sdcard.rs` | `0x10060000` | SDHC in SPI mode on an image | [S09](specs/S09-sd-card.md), [storage.md](status/storage.md) |
 | `misc.rs` | RTC `0x10060100`, TRACE, RTC timer `0x10060400` (host UTC), GCR codec `0x10060500`, ICAP `0x10060600`, audio select `0x10060700` | T0; with `--icap` the ICAP loader: ID 0x7A, the core-swap port, Xilinx packets read for decouple, partial streams and IPROG (`IcapEvent`) | [S04](specs/S04-board-t0.md), [S44](specs/S44-multicore-cores.md) |
 | `trx.rs` (`trx_sb.rs`, `trx_engine.rs`, `trx_dbg.rs`, `trx_session.rs`) | `0x101A0000-0x101AFFFF` (`--trx-io`) | TRX64-Ultimate's IO block: ID and IRQ, the gate, state bus, engine, debug block, freeze session and lens unit, the pixel layer and C64 text layer, reSID8 view, slot block; with `--core` a MultiCore core's ID, CAPS and register file; in a MultiCore run (`--icap` or `--core`) the MultiCore host's pixel layer (PX_OSIZE, smoothing, 32-bit pixels) and frame per HDMI mode | [S37](specs/S37-trx-pixel-layer.md)-[S45](specs/S45-multicore-video.md) |
-| `wifi.rs` | `0x10060900-0x100609FF` | DMA UART with a u64ctrl stub, the ESP32 ROM loader for updaters, power requests (`U64Ctrl::power_event`). The 16 bytes repeat through the page; with `--trx-io` they are at +0x00-0x0F only, the rest of the page reads 0 except the generator | [S05](specs/S05-wifi-u64ctrl.md), [S49](specs/S49-multicore-trng.md), [install.md](status/install.md) §5 |
+| `wifi.rs` | `0x10060900-0x100609FF` | DMA UART with a u64ctrl stub, the ESP32 ROM loader for updaters, power requests (`U64Ctrl::power_event`). The 16 bytes repeat through the page; with `--trx-io` they are at +0x00-0x0F only, the rest of the page reads 0 except, in a MultiCore run, the host's ESP32 boot control (a stub) and the generator | [S05](specs/S05-wifi-u64ctrl.md), [S49](specs/S49-multicore-trng.md), [install.md](status/install.md) §5 |
 | `trng.rs` | `0x10060920` (in `wifi.rs`'s page) | In a MultiCore run (`--icap` or `--core`): the host's random generator, `trng.v`'s registers, words from the OS's entropy | [S49](specs/S49-multicore-trng.md) |
 | `rmii.rs` | `0x10060800` | RMII MAC: RX filter, TX, free queue, level IRQ bit 5, DMA buffers | [S12](specs/S11-S14-later.md), [network.md](status/network.md) |
 | `usb/` | `0x10080000-0x10080FFF` | Nano USB CPU protocol HLE, USB2513 hub, mass storage, HID keyboard and mouse, plugging in and out while running | [S13](specs/S11-S14-later.md), [S32](specs/S32-usb-mouse.md), [S33](specs/S33-usb-plug.md), [usb.md](status/usb.md) |

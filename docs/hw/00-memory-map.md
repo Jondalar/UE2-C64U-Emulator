@@ -119,6 +119,8 @@ Build defines: `-DRISCV -DU64=2 -DUSB2513 -DOS -DIOBASE=0x10000000 -DU2P_IO_BASE
 | 0x10060700-0x10060701 | Audio select | 12 | WI | store only |
 | 0x10060800-0x1006082F | RMII MAC (RX filter / TX / free queue) | 08 | RAZ/WI (TX_BUSY=0, ALLOC_VALID=0) | MAC + host bridge |
 | 0x10060900-0x1006090F | WiFi DMA UART | 04 | live status bits, flowctrl b7 reads 0, TX completion, stub u64ctrl | virtual u64ctrl + L2 bridge |
+| 0x10060910-0x1006091F | MultiCore host only: ESP32 boot control (`esp_ctl.v`; ID 0xE5 at +2) | S49 | registers, pins not gated (stub) | stub |
+| 0x10060920-0x1006092F | MultiCore host only: true random generator (`trng.v`; ID 0x52) | S49 | registers, words from the OS's entropy | as built |
 | 0x10080000-0x100807FF | USB nano 2 K BRAM (blob, pipe descriptors 0x10080600, FIFO 0x10080700, status 0x100807CC-0x100807F2) | 09 | RAM (8/16/32-bit); never raise ITU bit 2 | HLE nano |
 | 0x10080800 (-0x10080FFF alias) | NANO_START | 09 | WI, read 0 | run control |
 | 0x100A0000-0x100A07FF / 0x100A0800-0x100A0FFF | C2N playback control-status / FIFO | 11 | status 0x80 on every read in the window (c2n_playback_io.vhd:87-89) | pulse generator |

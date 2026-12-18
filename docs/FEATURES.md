@@ -80,7 +80,7 @@ One line per feature, as of 0.8.0 (TRX64 v0.14.8). Details: `docs/status/`, spec
   none; `--edid FILE` one with a given EDID. A core profile's `c64_type` tries the VIC path of the mode request, and
   its `mode_req` gives a large core its own copy of the mode request and HDMI table (c128, diag, amiga, c64scpu; S45).
 - The MultiCore host's random generator at 0x10060920 in those runs, with words from the OS's entropy, for the
-  registry's TLS (S49).
+  registry's TLS, and a stub of its ESP32 boot control at 0x10060910 (S49).
 - MultiCore update packages (`.txu`, S46): `run --firmware X.txu` runs the host app inside, `install --update X.txu`
   checks and writes the parts as the host app does.
 - REU on the firmware's DDR, preload and "Save REU"; GeoRAM.
