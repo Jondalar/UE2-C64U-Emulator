@@ -2643,8 +2643,8 @@ dependencies = [
 
 [[package]]
 name = "trx64-core"
-version = "0.14.8"
-source = "git+https://github.com/Jondalar/TRX64?tag=v0.14.8#4dbeceb5ceae216f62d4908edacd5932262a91b2"
+version = "0.14.13"
+source = "git+https://github.com/Jondalar/TRX64?tag=v0.14.13#3f937f668ccd5f86cc9df4f1570860547b895077"
 dependencies = [
  "base64",
  "cc",
@@ -2658,8 +2658,8 @@ dependencies = [
 
 [[package]]
 name = "trx64-monitor"
-version = "0.14.8"
-source = "git+https://github.com/Jondalar/TRX64?tag=v0.14.8#4dbeceb5ceae216f62d4908edacd5932262a91b2"
+version = "0.14.13"
+source = "git+https://github.com/Jondalar/TRX64?tag=v0.14.13#3f937f668ccd5f86cc9df4f1570860547b895077"
 dependencies = [
  "serde",
  "serde_json",
@@ -2669,8 +2669,8 @@ dependencies = [
 
 [[package]]
 name = "trx64-static"
-version = "0.14.8"
-source = "git+https://github.com/Jondalar/TRX64?tag=v0.14.8#4dbeceb5ceae216f62d4908edacd5932262a91b2"
+version = "0.14.13"
+source = "git+https://github.com/Jondalar/TRX64?tag=v0.14.13#3f937f668ccd5f86cc9df4f1570860547b895077"
 dependencies = [
  "trx64-core",
 ]

@@ -3486,7 +3486,11 @@ pub(crate) mod tests {
                 None,
                 None,
                 None,
-                trx64_core::c64re_snapshot::CaptureOpts { omit_framebuffer: true, omit_expansion_ram: true },
+                trx64_core::c64re_snapshot::CaptureOpts {
+                    omit_framebuffer: true,
+                    omit_expansion_ram: true,
+                    kawari_flash_raw: false,
+                },
             );
             (cp, c.ue2_log(), c.cart.with(|l| l.regs()), c.m.uci().map(|u| u.status()))
         };

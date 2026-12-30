@@ -65,7 +65,8 @@ Test tools:
 | 0 (by EXROM/GAME) | Normal 8K, 16K, ULTIMAX | `trx64` (`NormalMapper`) |
 | 5 | Ocean type 1 (512 K: 8 K mode, else 16 K) | `trx64` |
 | 19, 85 | Magic Desk, Magic Desk 16 | `trx64` |
-| 87 | GMod4 (the id TRX64 and the firmware share, c64_crt.cc:95-102) | `trx64` |
+| 87 | GMod4, the 2026 hardware (the id TRX64 and the firmware share, c64_crt.cc:95-102); since TRX64 0.14.13 only with GMod4's EXROM 1 / GAME 0, as VICE 3.11 gives 87 to Magic Desk Plus | `trx64` |
+| 91 | GMod4 as TRX64 0.14.13 and the TRX tools number it: CRT revision 0 the first generation (up to 16 MiB), 1 the 2026 hardware (8 MiB) | `trx64` |
 | 90 | EasyFlash 3 (MX29LV640EB, eight slots of 64 banks, the `$DE0F` mode register and the reset it pulls; TRX64 `ef3.rs`) | `trx64` |
 | 32, 232 | EasyFlash (2 × AM29F040B), EasyFlash XL (TRX64 development type) | `trx64-flash` |
 | 60 | GMod2 (AM29F040 + M93C86 EEPROM from the CRT's EEPROM chip) | `trx64-flash` |
@@ -299,7 +300,7 @@ unchanged.
 - **EasyFlash 3 buttons** (Menu, Reset, Special) are not reachable from UE2: not needed (Alex, 2026-10-05).
 - **Freeze button** of a physical freezer (Action Replay, Retro Replay in the slot) is not wired; the U64 freeze
   button reaches the internal cartridge as before.
-- **GMod4** (type 87) and **EasyFlash XL** (232) are served but not exercised by the acceptance; GMod4's SPI flash is
+- **GMod4** (types 87, 91) and **EasyFlash XL** (232) are served but not exercised by the acceptance; GMod4's SPI flash is
   not written back.
 - **Write-back** needs a clean exit for the final state; a killed emulator keeps what the last debounced write saved.
   `cart-save` and write-back rewrite the CRT: the source's packets are updated in place and banks that became non-empty

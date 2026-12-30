@@ -187,10 +187,12 @@ fn parse(crt: &[u8]) -> Result<Crt, String> {
 }
 
 /// CRT hardware types TRX64's own mappers serve (TRX64 cart.rs `infer_mapper_type`), the shared ids as TRX64 and the
-/// firmware number them (c64_crt.cc:95-102): 87 is GMod4, 90 EasyFlash 3 (TRX64 ef3.rs, its flash in the chip's own
-/// layout). TRX64's Action Replay (1) is left to the U64 cartridge logic, as the firmware serves it.
+/// firmware number them (c64_crt.cc:95-102): 87 is GMod4 (TRX64 reads it only with GMod4's EXROM 1 / GAME 0, as the
+/// 2026 hardware), 90 EasyFlash 3 (TRX64 ef3.rs, its flash in the chip's own layout), 91 GMod4 as TRX64 0.14.13 and
+/// the TRX tools number it (CRT revision 0 the first generation, 1 the 2026 hardware). TRX64's Action Replay (1) is
+/// left to the U64 cartridge logic, as the firmware serves it.
 fn trx64_rom_type(hw: u16) -> bool {
-    matches!(hw, 0 | 5 | 19 | 85 | 87 | 90)
+    matches!(hw, 0 | 5 | 19 | 85 | 87 | 90 | 91)
 }
 
 /// The flash families served by the boards below (shared ids: 88 is C64MegaCart, 89 TwoMegabyter; TRX64's own 232
@@ -242,7 +244,8 @@ fn family(t: MapperType) -> &'static str {
         MapperType::MegaByter => "MegaByter",
         MapperType::C64MegaCart => "C64MegaCart",
         MapperType::TwoMegabyter => "TwoMegabyter",
-        MapperType::Gmod4 => "GMod4",
+        MapperType::Gmod4 => "GMod4 (first generation)",
+        MapperType::Gmod4Rev1 => "GMod4",
         MapperType::EasyFlash3 => "EasyFlash 3",
         MapperType::ActionReplay => "Action Replay",
         MapperType::SelfConfig => "unsupported",
@@ -304,6 +307,7 @@ fn flash_state(lo: &Flash040, hi: Option<&Flash040>, eeprom: Option<&M93c86>, io
         flash_hi: hi.map(flash_snap),
         eeprom: eeprom.map(M93c86::snapshot_state),
         spi: None,
+        gmod4: None,
         easyflash_jumper: 0,
         easyflash_ram: io_ram.to_vec(),
         ef3: None,
@@ -1030,7 +1034,9 @@ impl PhysicalCart {
                     tcart::load_cartridge_from_bytes(crt, &parsed.name, None).map_err(|e| format!("TRX64: {e}"))?;
                 let kind = mapper.mapper_type();
                 let banks = match kind {
-                    MapperType::Gmod4 => 1024,
+                    // TRX64 cart.rs: the 2026 GMod4 holds 8 MiB, the first generation up to 16, in 8K halves.
+                    MapperType::Gmod4Rev1 => 1024,
+                    MapperType::Gmod4 => 2048,
                     MapperType::EasyFlash3 => usize::from(trx64_core::ef3::EF3_BANKS),
                     _ => highest.map_or(0, |b| b + 1),
                 };
@@ -1039,7 +1045,7 @@ impl PhysicalCart {
                 let rom_bytes: usize = chips.iter().filter(|c| c.is_rom()).map(|c| c.size).sum();
                 let Some((type_variant, name)) = logic_type(hw, rom_bytes) else {
                     return Err(format!(
-                        "CRT hardware type {hw} has no physical cartridge model: TRX64 serves 0, 5, 19, 85, 87 and 90, \
+                        "CRT hardware type {hw} has no physical cartridge model: TRX64 serves 0, 5, 19, 85, 87, 90 and 91, \
                          the flash boards 32, 60, 86, 88, 89 and 232, the U64 cartridge logic 1-4, 8-11, 13, 15, 18, 20, \
                          21, 36, 53, 54, 64-66 and 71"
                     ));
@@ -2014,6 +2020,26 @@ pub(crate) mod tests {
         assert!(FlashDecode::parse("16").is_err());
     }
 
+    /// TRX64 0.14.13: 91 is GMod4, CRT revision 0 the first generation and 1 the 2026 hardware; 87 is GMod4 only with
+    /// GMod4's EXROM 1 / GAME 0 (VICE 3.11 gives 87 to Magic Desk Plus, EXROM 0 / GAME 1).
+    #[test]
+    fn gmod4_crt_ids() {
+        let gmod4 = |hw, exrom, game, revision| {
+            let mut out = crt(hw, exrom, game, &[(0, 0x8000, [fill(0, 1), fill(0, 2)].concat(), CHIP_FLASH)]);
+            // CRT 1.1: the hardware revision byte is read from this version on (TRX64 cart.rs `parse_crt`).
+            out[0x15] = 0x01;
+            out[0x1A] = revision;
+            PhysicalCart::from_crt(&out, FlashDecode::Both)
+        };
+        let first = gmod4(91, 1, 0, 0).unwrap();
+        assert_eq!((first.family(), first.model(), first.banks()), ("GMod4 (first generation)", "trx64", 2048));
+        let rev1 = gmod4(91, 1, 0, 1).unwrap();
+        assert_eq!((rev1.family(), rev1.model(), rev1.banks()), ("GMod4", "trx64", 1024));
+        let old = gmod4(87, 1, 0, 0).unwrap();
+        assert_eq!((old.family(), old.model(), old.banks()), ("GMod4", "trx64", 1024));
+        assert!(gmod4(87, 0, 1, 0).is_err(), "Magic Desk Plus is not served");
+    }
+
     #[test]
     fn easyflash_registers_windows_and_cart_detect() {
         let cart = CartHandle::default();
@@ -2272,7 +2298,8 @@ pub(crate) mod tests {
             mb.wr(&cart, 0xDE00, bank, &bi, 0);
             mb.wr(&cart, addr, val, &bi, 0);
         }
-        assert_eq!((mb.read(&cart, 0x8000, &bi, 0), mb.read(&cart, 0x8001, &bi, 0)), (Some(0xC2), Some(0x58)), "16-bit $AAAA/$5555");
+        // The MX29F800CB in byte mode: the device id at X02 (TRX64 0.14.11, #30; PM1493 rev. 1.3).
+        assert_eq!((mb.read(&cart, 0x8000, &bi, 0), mb.read(&cart, 0x8002, &bi, 0)), (Some(0xC2), Some(0x58)), "16-bit $AAAA/$5555");
     }
 
     #[test]

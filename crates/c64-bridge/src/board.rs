@@ -99,7 +99,14 @@ pub fn write_board_ring(entries: Vec<CheckpointAnchorDump>, current: String, seq
             current_id: Some(current),
             entries,
         },
-        delta_ring: DeltaRingDump { entry_cap: 1, writes_cap: 1, enabled: false, entries: Vec::new(), writes: Vec::new() },
+        delta_ring: DeltaRingDump {
+            entry_cap: 1,
+            writes_cap: 1,
+            enabled: false,
+            entries: Vec::new(),
+            writes: Vec::new(),
+            marks: Vec::new(),
+        },
         cpu_history: CpuHistoryRingDump { capacity: 1, enabled: false, entries: Vec::new() },
     };
     let json = serde_json::to_vec(&dump).map_err(|e| e.to_string())?;
@@ -364,7 +371,14 @@ pub(crate) mod tests {
                 current_id: Some(current),
                 entries,
             },
-            delta_ring: DeltaRingDump { entry_cap: 1, writes_cap: 1, enabled: false, entries: Vec::new(), writes: Vec::new() },
+            delta_ring: DeltaRingDump {
+                entry_cap: 1,
+                writes_cap: 1,
+                enabled: false,
+                entries: Vec::new(),
+                writes: Vec::new(),
+                marks: Vec::new(),
+            },
             cpu_history: CpuHistoryRingDump { capacity: 1, enabled: false, entries: Vec::new() },
         };
         let mut out = RING_DUMP_MAGIC.to_vec();
