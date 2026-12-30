@@ -326,7 +326,7 @@ fn anchor_payload(m: &Machine) -> serde_json::Value {
         None,
         None,
         None,
-        CaptureOpts { omit_framebuffer: true, omit_expansion_ram: true },
+        CaptureOpts { omit_framebuffer: true, omit_expansion_ram: true, kawari_flash_raw: false },
     );
     if let Some(tree) = cp.as_object_mut() {
         tree.remove("driveB");
@@ -779,7 +779,7 @@ impl Trx64Backend {
             None,
             None,
             None,
-            CaptureOpts { omit_framebuffer: true, omit_expansion_ram: true },
+            CaptureOpts { omit_framebuffer: true, omit_expansion_ram: true, kawari_flash_raw: false },
         );
         // What the anchor itself lacks, before anything is put into it.
         let mut lacks = if board::is_board(cp) { board::notes(cp) } else { Vec::new() };
