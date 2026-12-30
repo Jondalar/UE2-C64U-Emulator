@@ -43,6 +43,9 @@ pub struct MachineConfig {
     /// Whether `capabilities` came from the command line. An explicit word is the user's, so the frontend does not
     /// OR its own feature bits into it (`--caps` is the only way to model a machine whose FPGA lacks one).
     pub capabilities_explicit: bool,
+    /// ITU_FPGA_VERSION (0x1000000B), the core number the firmware shows as "1%02X": [`crate::fpgacore::DEFAULT`]
+    /// unless the frontend found the firmware's bitstream or was given `--fpga-core` (issue #55).
+    pub fpga_version: u8,
     /// Emulated 100 MHz clocks per executed instruction.
     pub clocks_per_insn: u64,
     /// Persistent SPI flash image (created erased if missing). None = volatile flash.
@@ -141,6 +144,7 @@ impl MachineConfig {
             rom_dir,
             capabilities: 0x3400_0226,
             capabilities_explicit: false,
+            fpga_version: crate::fpgacore::DEFAULT,
             clocks_per_insn: time::DEFAULT_CLOCKS_PER_INSN,
             flash_image: None,
             flash_chip: devices::flash::FlashChip::default(),

@@ -579,7 +579,7 @@ Protocol from led_strip.cc:
   build; `ITU_IRQHIGH_BLING` (4) has no handler.
 - Q5: Exact part numbers of the PLLs (CDCE913-family inferred) and expanders (PCA9554/PCA9535-style inferred);
   needed only if the emulator wants datasheet-exact read-back.
-- Q6: `U64II_BLACKBOARD` (0x10100407): meaning of the name and of bits other than bit0.
+- Q6: `U64II_BLACKBOARD` (0x10100407): meaning of the name and of bits other than bit0. Values: 0x00 on a C64U, measured under 1.2.1, whose updater requires it; 0x01 in the TRX hosts (S47 §9).
 - Q7: How a real C64 Ultimate differs from an Ultimate 64 Elite II to this firmware (BOARDREV value?
   capability bits? FPGA type?). Not derivable from source. A dump of 0x1010000C and 0x1000000B-0x1000000F
   from both products is needed.

@@ -47,7 +47,7 @@ Decode inside the ITU (`itu.vhd:277-293`, `io_bus_splitter.vhd:36,51-53`): `addr
 | 0x10000008 | 8 | W (R=cnt[15:8]) | ITU_IRQ_TIMER_HI `itu.h:19` | reload val[15:8]; read returns the **counter**, not val (`itu.vhd:156-157,180-181`). Reset val = 0x8000 (`:264`) | 0x07 `riscv_main.c:182` | none |
 | 0x10000009 | 8 | W (R=cnt[7:0]) | ITU_IRQ_TIMER_LO `itu.h:20` | reload val[7:0] (`itu.vhd:154-155,178-179`) | 0xA0 `riscv_main.c:183` | none |
 | 0x1000000A | 8 | R | ITU_BUTTON_REG `itu.h:21` | `buttons[2:0] & "00000"`; bit6 forced 1 when btn_menu (`itu.vhd:192-196`). BUTTON0=0x20, BUTTON1=0x40, BUTTON2=0x80 (`itu.h:93-96`) | none | `C64::checkButton` `c64.cc:1501`, `Overlay::checkButton` `overlay.h:114`, `UserInterface::buttonDownFor` `userinterface.cc:370` |
-| 0x1000000B | 8 | R | ITU_FPGA_VERSION `itu.h:22` | g_version (`itu.vhd:182-183`). U64-II value unknown (Q4); the emulator returns 0x25, the `ultimate_logic_32.vhd:13` default | none | `getFpgaVersion` `itu.c:36` |
+| 0x1000000B | 8 | R | ITU_FPGA_VERSION `itu.h:22` | g_version (`itu.vhd:182-183`). Measured on a C64U: 0x25 under 1.1.0, 0x26 under 1.2.1 (issue #55); it comes with the bitstream. The emulator takes it from the firmware's bitstream header, else 0x25 (`fpgacore`, S47 §9) | none | `getFpgaVersion` `itu.c:36` |
 | 0x1000000C | 8 | R | CAPABILITIES_0 `itu.c:5` | cap[31:24] (`itu.vhd:184-185`) | none | `getFpgaCapabilities` `itu.c:23` |
 | 0x1000000D | 8 | R | CAPABILITIES_1 `itu.c:6` | cap[23:16] | none | `itu.c:24` |
 | 0x1000000E | 8 | R | CAPABILITIES_2 `itu.c:7` | cap[15:8] | none | `itu.c:25` |
@@ -264,7 +264,7 @@ A single emulated clock `t` drives all three time bases. Reference ticks: `tick_
 1. OPEN QUESTION: the real U64-II / C64 Ultimate `g_capabilities` value, including FPGA type 2 (XC7A50T) vs 3 (XC7A100T). The firmware prints it on the UART at boot as `*** FPGA Capabilities: %8x ***` (`ultimate.cc:90`); a hardware boot log would settle it. It must agree with the flash image layout (`w25q_flash.cc:51-63`).
 2. OPEN QUESTION: U64-II ITU `g_edge_init` / `g_edge_write` (closed top). The only open reference is 0x85 / false (`ultimate_logic_32.vhd:507-508`). Firmware behaviour is consistent with bits 0, 2, 7 edge and 3, 4, 5 level (clear-before-enable at `usb_base.cc:344`, `command_intf.cc:101`; source masking at `command_intf.cc:87-89`), but this is inferred.
 3. OPEN QUESTION: whether the U64-II wires `irq_in[7:2]` and `irq_high[7:0]` as in `ultimate_logic_32.vhd:523-536`. The `itu.h:33-47` names match that wiring.
-4. OPEN QUESTION: the U64-II `g_version` byte. Cosmetic only (REST `fpga_version` "1xx", system info, DMA identify).
+4. ANSWERED for the C64U (issue #55, S47 §9): `g_version` is 0x25 in Commodore's 1.1.0 bitstream and 0x26 in 1.2.1's. Not only cosmetic: updaters check it (a 1.2.1 patch refuses "Mismatching FPGA: 125. FPGA 126 or newer required"). The Elite II's value stays unknown.
 5. OPEN QUESTION: whether the closed top decodes the whole 0x10000000-0x1001FFFF ITU window (aliasing every 0x40) or only 0x00-0x3F. The firmware only touches 0x00-0x2F plus 0x1F.
 6. OPEN QUESTION: whether 0x1000001F is a real debug/marker register on the U64-II top. `crt0.S:307-309` writes 'I' there on an early trap, while in the open ITU RTL it is the inert UART ICTRL alias.
 7. OPEN QUESTION: what `misc_io` (0x10000026), `busy_led`, `buttons[2:0]` (bits 5/7) and `btn_menu` connect to on U64-II. Not needed by the firmware beyond bit6.

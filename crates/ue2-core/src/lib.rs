@@ -5,6 +5,7 @@ pub mod bus;
 pub mod c64host;
 pub mod coreprof;
 pub mod devices;
+pub mod fpgacore;
 pub mod fwlayout;
 pub mod host;
 pub mod io;

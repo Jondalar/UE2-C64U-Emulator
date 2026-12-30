@@ -1,6 +1,7 @@
 # S47 — The C64U's flash and installs on a 50T: W25Q128JV, `--flash-chip`, `install --caps/--board`
 
-**Status:** BUILT (2026-11-20). T1-T6 pass in this repo; T7 is the MultiCore session's.
+**Status:** BUILT (2026-11-20). T1-T6 pass in this repo; T7 is the MultiCore session's. §9 (the C64C board, BLACKBOARD,
+the core number; issue #55) BUILT 2026-12-30, T8-T9 pass.
 **Repo:** UE2 (u64-emulator). References:
 - Firmware: `software/io/flash/w25q_flash.cc` and `.h`, `s25fl_l_flash.cc` and `.h`, `application/update_u2p/update_u64ii.cc` and
   `update_common.h`.
@@ -29,6 +30,7 @@ Its emulator test build accepts the S25FL128L but still stops at the type. **Dep
 | C64U | W25Q128JV, JEDEC `EF 40 18` | measured on Alex's board: MultiCore `docs/c64u-flash-layout.md` (flash dump) and `docs/archive/board-tests/board-tests-pending.md:134` (the host's log: "JEDEC ef4018, status 34 01") | XC7A50T: IDCODE 0x0362C093 in Commodore's c64u_v1.1.0 update (`docs/research/c64u-fpga-vs-gideon.md:65`) |
 | Ultimate 64 Elite II | not measured; MultiCore's docs count it as the C64U's mainboard | — | 50T or 100T |
 | 100T machine | not measured; 100T machines are showing up at users (Alex, 2026-11-20) | — | XC7A100T |
+| C64C Ultimate | Winbond W25Q128, 16 MB, no protection (dabbler77's install report, MultiCore #511, 2026-12-26; the JEDEC bytes are not in it) | the C64U's mainboard with another FPGA daughterboard: every C64C so far has the XC7A100T (Alex, 2026-12-30; users' photos of a swapped daughterboard) | XC7A100T, IDCODE 03631093 (same report) |
 
 ue2emu has modelled the S25FL128L (JEDEC `01 60 18`) since S06, because the board's chip was open
 (`docs/hw/06-spi-flash-config.md` Q1). For the C64U that question is now answered.
@@ -38,7 +40,7 @@ ue2emu has modelled the S25FL128L (JEDEC `01 60 18`) since S06, because the boar
 - **`--flash-chip s25fl128l|w25q128`**, on `run` and `install`, and as `flash-chip` in a `--config` file. Without a
   board model, this is how the chip is picked.
 - **The board model picks what is known** when `--flash-chip` is not given:
-  - `--board c64u`: W25Q128.
+  - `--board c64u` and `--board c64cu`: W25Q128.
   - `--board u64ii`, or no `--board`: S25FL128L, as before. The Elite II's chip is not measured.
 - An explicit `--flash-chip` wins over the model.
 - The start-up line names the chip, where it came from and the FPGA type, for example
@@ -48,9 +50,10 @@ ue2emu has modelled the S25FL128L (JEDEC `01 60 18`) since S06, because the boar
 word, 0x24000226; the rest of the word is unchanged and the frontend still adds its own feature bits. An explicit
 `--caps` is used as it stands.
 
-**The 100T machine (D4)** needs no model of its own: the default word is FPGA type 3, and either chip goes with it.
+**The 100T machine (D4)**: the default word is FPGA type 3, and either chip goes with it.
 - `--flash-chip w25q128`: a 100T with the W25Q.
-- `--board c64u --caps 34000226`: a C64U with a 100T, which keeps the model's W25Q.
+- `--board c64cu` (§9, D5): the C64C Ultimate, the C64U's board with the XC7A100T, FPGA type 3 in the default word.
+  `--board c64u --caps 34000226` is the same machine.
 
 **Older images:** a flash image made with `--board c64u` before S47 changes in two ways:
 - Its settings sit in the S25FL128L's config pages, so the firmware no longer finds them all.
@@ -186,6 +189,18 @@ Unit tests in crates/ue2-core/src/devices/flash.rs, crates/ue2emu/src/main.rs, i
     c64u` boots it to Commodore's menu, with the config pages at 0xFF0000.
   - The 100T with the W25Q: `install --flash-chip w25q128 --update update.ue2 --c64-roms` (an upstream U64-II update)
     puts the app at 0x3C0000 and `/flash` at 0x580000, and 3.15 keeps its config pages at 0xFF0000.
+- **T8** (§9, unit tests): `fpgacore` (header parse, the known table, one bitstream per type in a file, flash only at
+  0, `--fpga-core` parsing), `blackboard_follows_the_board` (u64io.rs), `fpga_version_from_the_config` (itu.rs),
+  `the_model_picks_chip_and_fpga` (`c64cu`) and `the_core_number_follows_the_firmware` (main.rs).
+- **T9** (§9, firmware; measured 2026-12-30):
+  - `install --board c64u --update update_1.2.1.ue2` on an erased flash: on 0.8.2 "not from Commodore" and power-off;
+    now the update passes, the app at 0x220000, the bitstream with its header at 0. A second install reads
+    `fpga core: 126` from the flash.
+  - `install --board c64cu`: the app at 0x3C0000, the 100T bitstream at 0, as in dabbler77's report.
+  - `run --firmware update_1.2.1.ue2` on `c64u`, `c64cu`: "C64 Ultimate (V1.01) 1.2.1", capabilities 24640226 and
+    34640226, core 126.
+  - `install --update Mech_FlashPatch_1.2.1.ue2` (a patch that checks the core): over the 1.2.1 flash "FPGA: 126" and
+    it installs; on an erased flash "FPGA: 125", "Mismatching FPGA: 125. FPGA 126 or newer required", nothing written.
 - **T7** (MultiCore's session, with its build):
   - The tester updater (`update_trx.cc` without `TRX_EMU_TEST`) in MultiCore's emu_t135 flow with `run --board c64u`:
     it passes the flash and FPGA checks, writes the bitstream at 0 and the app at 0x220000, and reaches "Update OK" and
@@ -198,6 +213,9 @@ Unit tests in crates/ue2-core/src/devices/flash.rs, crates/ue2emu/src/main.rs, i
 - `docs/hw/06-spi-flash-config.md`: Q1 answered for the C64U, plus the W25Q personality.
 - `docs/status/install.md`: `--flash-chip`, the options on `install`, and older images (§2).
 - `docs/FEATURES.md` and `docs/ARCHITECTURE.md`: the spec table and the `flash.rs` row.
+- §9: `docs/status/install.md` (`--board c64cu`, `--fpga-core`), `docs/hw/02-itu-uart.md` (Q4),
+  `docs/hw/00-memory-map.md`, `docs/hw/10-c64-machine.md` (BLACKBOARD), `docs/research/c64u-fpga-vs-gideon.md` (1.2.1
+  checks board and core).
 
 ## §8 Decisions
 
@@ -208,3 +226,45 @@ Unit tests in crates/ue2-core/src/devices/flash.rs, crates/ue2emu/src/main.rs, i
   sidecar file.
 - **D4 (Alex via MultiCore, 2026-11-20):** the 100T machine is built too: FPGA type 3 with either chip. T53 ("no 100T
   in the tester package") is lifted on MultiCore's side; a universal 50T+100T package format is theirs to define.
+- **D5 (Alex, 2026-12-30):** a board type `c64cu` for the C64C boards, which all have the 100T so far. The values not
+  read on a C64C are the C64U's: "nehmen wir einfach an sie sind wie beim C64U 50T board … das Motherboard ist das
+  selbe".
+- **D6 (from issue #55):** BLACKBOARD per board as measured on a C64U; the TRX hosts' constant 1 with `--trx-io`.
+- **D7 (Alex, 2026-12-30):** the core number is read from the firmware, with an option to override it: "Aus der FW
+  lesen und zusätzlich eine Option zum überschreiben anbieten".
+
+## §9 The C64C board, BLACKBOARD and the core number (issue #55)
+
+**Origin:** issue #55 (jusii, 2026-12-27). With `--board c64u`, Commodore's 1.2.1 updater says "You seem to be running
+this firmware update on a board that is not from Commodore" and switches the machine off (reproduced on 0.8.2). An
+updater that checks the core number refuses with "Mismatching FPGA: 125. FPGA 126 or newer required". A C64U on 1.2.1
+reads U64II_BLACKBOARD 0x00 and ITU_FPGA_VERSION 0x26 (core 126); ue2emu gave 0x01 and 0x25.
+
+**`--board c64cu` (D5):** the board label of `c64u` (the Bling Board), the W25Q128 and FPGA type 3. What was not read
+on a C64C (the rest of the capability word, BLACKBOARD, the board revision, the Bling Board's presence bit, the core
+number) is taken as the C64U's: the mainboard is the same.
+
+**BLACKBOARD (D6):** 0x00 on `c64u` and `c64cu`, 0x01 on `u64ii`. With the TRX bitstream (`--trx-io` on) it stays 0x01
+on any board: both TRX hosts answer a constant 1 (TRX64U-MultiCore and TRX64-Ultimate `ultimate_sys.vhd`,
+`X"07" => X"01"`). The 1.2.1 app's banner does not depend on it ("C64 Ultimate (V1.01) 1.2.1" on all three boards).
+In the firmware source the register gates only the Assembly64 client (assembly.cc:53); on `c64u`/`c64cu` that client
+now stays off in 3.x, as on a real C64U.
+
+**The core number (D7):** it is logic in the bitstream, not a field of the file. What a `.bit` carries is its header
+(design, part, date, time). `ue2_core::fpgacore::KNOWN` maps the headers of released bitstreams to their number:
+
+| Bitstream | Header | Core |
+|---|---|---|
+| Commodore 1.1.0, XC7A50T | `7a50tfgg484 2026/02/28 17:51:28` | 125, measured (#55) |
+| Commodore 1.2.1, XC7A50T | `7a50tfgg484 2026/09/29 20:08:54` | 126, measured (#55) |
+| Commodore 1.2.1, XC7A100T | `7a100tfgg484 2026/09/29 20:38:58` | 126, taken as the 50T's (D5) |
+
+Where the header is taken from:
+- `run`: the first header for the machine's FPGA type in the firmware file (a `.ue2` embeds one per type); if the file
+  has none (`.elf`, `.app`), the header at flash 0. Commodore's updaters write the `.bit` with its header there.
+- `install`: the header at flash 0. The updater runs on the core that is installed, not on the one it brings.
+- A header not in the table, or none: 125, as before. The start-up line says which: `fpga core: 126 (bitstream
+  u64_mk2_artix 7a50tfgg484 2026/09/29 20:08:54 in update_1.2.1.ue2: Commodore 1.2.1, measured)`.
+- `--fpga-core 1XX` (also `fpga-core` in a `--config` file) wins: the number as the firmware shows it, `1%02X`.
+
+A `.txu` brings the MultiCore host's bitstream, which is not in the table: 125, as before.

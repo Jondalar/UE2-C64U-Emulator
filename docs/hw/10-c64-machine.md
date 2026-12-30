@@ -82,7 +82,7 @@ Adjacent blocks used by this subsystem:
 | 0x10100404 | 8 | W | U64_HDMI_PLL_RESET | 3 then 0 (u64ii_init.cc:107-108) |
 | 0x10100405 | 8 | RW | U64_USERPORT_EN | 3/0 (u64_config.cc:1071-1072); read for printf (1074) |
 | 0x10100406 | 8 | RW | U64II_KEYB_JOY | W swap bit (u64_config.cc:1064, 2396). R = joystick port-2 lines for the overlay keyboard (ultimate.cc:126 → keyboard_c64.cc:208-209) |
-| 0x10100407 | 8 | R | U64II_BLACKBOARD | bit0=0 → Assembly64 client refuses (assembly.cc:35-37) |
+| 0x10100407 | 8 | R | U64II_BLACKBOARD | bit0=0 → Assembly64 client refuses (assembly.cc:53). A C64U reads 0x00; Commodore's 1.2.1 updater refuses a board that reads 1 (S47 §9) |
 | 0x10100408 | 8 | W | U64_HDMI_ENABLE | 1 = HDMI, 0 = DVI (u64_config.cc:1091-1095, 2681-2685) |
 | 0x10100409 | 8 | W | U64_INT_CONNECTORS | bit0 parallel cable, bits2:1 burst patch, bits6:4 IEC connections 0x70/0x60/0x30/0x50 (u64_config.cc:1098-1100) |
 | 0x1010040A | 8 | W | U64II_KEYB_COL | overlay keyboard column drive (ultimate.cc:126) |
@@ -313,7 +313,7 @@ U64_UDP_BASE slot i holds a ready 42-byte header (checksum filled, data_streamer
   - $D400-$D7FF reads 0 (or RAM-like); other I/O RAM-like.
   - Ignore C64_MODE/DMA_MEMONLY mapping (always RAM).
 - **C64_IO_BASE 0x10180000-FF**: RAM-like latch. CORE_VERSION a fixed non-zero value (OPEN QUESTION 6); VOICE_ADSR 0.
-- **U64_IO_BASE**: CART_DETECT 0x03, RESTORE 0x00, BLACKBOARD 0x00 (or 0x01), KEYB_ROW 0xFF, KEYB_JOY 0xFF, others latch. HDMI_REG per video doc.
+- **U64_IO_BASE**: CART_DETECT 0x03, RESTORE 0x00, BLACKBOARD 0x01 on the U64-II, 0x00 on a C64U (S47 §9), KEYB_ROW 0xFF, KEYB_JOY 0xFF, others latch. HDMI_REG per video doc.
 - **Write sinks (reads 0)**: mixers, speaker mixer, resampler, LED strip, palette, UltiSID filter RAM, UDP headers, EEPROM, CART_TIMING (reads 0).
 - **ROM windows**: RAM-backed (readback of written data serves u64_machine.cc:92-107 and u64_memory_backend.cc:74-83).
 - **Capabilities / ITU**: ITU_TIMER countdown and capability bits per ITU doc (H3, H9, H14).

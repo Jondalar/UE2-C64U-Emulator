@@ -27,7 +27,8 @@ What works, by milestone. Details are in the linked files.
 - **Install** (`docs/status/install.md`): the upstream `update.ue2` and the Commodore `c64u_v1.1.0.ue2` populate the
   flash; the Commodore 1.1.0 application boots and opens its menu. Its network services ship disabled. A MultiCore
   `.txu` is checked and written as the host app does (S46). `--board c64u` is the measured C64U: XC7A50T and the
-  W25Q128 flash (S47).
+  W25Q128 flash (S47); `c64cu` the C64C with the XC7A100T. Commodore's 1.2.1 installs on both, and the core number
+  follows the firmware's bitstream (S47 §9).
 - **LEDs** (`docs/specs/S48-leds.md`): case LEDs 1-3 from the menu's LED selector, the C64U keyboard board with SHIFT
   LOCK (Caps Lock), keyboard lighting and the LED strip from their LED engines; a second window with `--leds`, `leds`,
   `leds-png` and MCP `emu_leds`. Checked on 1.1.0 (`--board c64u`) and the upstream app; Alex checked the window

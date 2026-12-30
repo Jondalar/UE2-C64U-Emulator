@@ -13,7 +13,7 @@
 //! | 0x04 | U64_HDMI_PLL_RESET | 0 | latched |
 //! | 0x05 | U64_USERPORT_EN | latch (u64_config.cc:1071-1074) | latched |
 //! | 0x06 | U64II_KEYB_JOY | lines of the selected control port as the CIA sees them, bits 5-7 high; idle 0xFF (S36) | bit 0 selects the port: 0 port 2, 1 port 1 (u64_config.cc:1064) |
-//! | 0x07 | U64II_BLACKBOARD | 0x01 (assembly.cc:36; 00 §3 C14) | — |
+//! | 0x07 | U64II_BLACKBOARD | [`U64Io::blackboard`]: 0x00 on a C64U board (`--board c64u`/`c64cu`; measured on a C64U under 1.2.1, issue #55), 0x01 on the U64-II and with the TRX bitstream (assembly.cc:36; TRX64U-MultiCore ultimate_sys.vhd:896) | — |
 //! | 0x08-0x09 | HDMI_ENABLE / INT_CONNECTORS | 0 | latched |
 //! | 0x0A | U64II_KEYB_COL | 0 | matrix line select, active low |
 //! | 0x0B | U64II_KEYB_ROW | matrix return, see `set_key`, with the SHIFT LOCK's left SHIFT (S48) (05 #9, #10; 00 §2 C18, C36) | 0xFF, no effect (keyboard_c64.cc:201-202) |
@@ -25,8 +25,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use crate::c64host::CART_DETECT_NONE;
+use crate::devices::board::Board;
 use crate::io::{IoCtx, IoDevice, IoMap};
-use crate::machine::MachineConfig;
+use crate::machine::{MachineConfig, TrxIo};
 
 pub const BASE: u32 = 0x1010_0400;
 pub const SIZE: u32 = 0x100;
@@ -49,7 +50,12 @@ pub const LEFT_SHIFT: (u8, u8) = (1, 7);
 /// HPD_CURRENT set, HPD_WASLOW clear (u64.h:96-97): the overlay UI needs bit 2 (ultimate.cc:183-187). S45 §7:
 /// `--screen none` reads 0, no monitor.
 const HDMI_REG_VALUE: u8 = 0x04;
-const BLACKBOARD_VALUE: u8 = 0x01;
+/// U64II_BLACKBOARD on the U64-II (bit 0 lets 3.x's Assembly64 client connect, assembly.cc:53) and in the TRX
+/// bitstreams (TRX64U-MultiCore and TRX64-Ultimate ultimate_sys.vhd, `X"07" => X"01"`).
+const BLACKBOARD_U64II: u8 = 0x01;
+/// U64II_BLACKBOARD on a C64U board, measured under Commodore's 1.2.1 (issue #55). The 1.2.1 updater refuses a board
+/// that reads 1: "not from Commodore", and it switches the machine off.
+pub const BLACKBOARD_C64U: u8 = 0x00;
 
 pub struct U64Io {
     /// Lines of control ports 1 and 2 as the CIA sees them (active low, idle 0xFF). `devices::install_all` shares
@@ -66,6 +72,8 @@ pub struct U64Io {
     pub restore: bool,
     /// S45 §7: a monitor is on the HDMI port (HPD_CURRENT).
     pub hpd: bool,
+    /// U64II_BLACKBOARD: [`BLACKBOARD_C64U`] on a C64U board without the TRX bitstream, else 0x01 (`install`).
+    pub blackboard: u8,
     /// S48: the SHIFT LOCK holds left SHIFT (`devices::bling::Bling`, which owns it; `devices::install_all` shares
     /// it). ORed into the matrix the scan reads, beside the host's own left SHIFT.
     pub shift_lock: Arc<AtomicBool>,
@@ -91,6 +99,7 @@ impl U64Io {
             cart_detect: Arc::new(AtomicU8::new(CART_DETECT_NONE)),
             restore: false,
             hpd: true,
+            blackboard: BLACKBOARD_U64II,
             shift_lock: Arc::new(AtomicBool::new(false)),
             caseled_set: false,
         }
@@ -180,7 +189,7 @@ impl IoDevice for U64Io {
             RESTORE_REG => u8::from(self.restore),
             CART_DETECT => self.cart_detect.load(Ordering::Relaxed),
             KEYB_JOY => self.joy_value(),
-            BLACKBOARD => BLACKBOARD_VALUE,
+            BLACKBOARD => self.blackboard,
             KEYB_ROW => self.row_value(),
             USERPORT_EN | LEDSTRIP_EN..=ETHSTREAM_ENA => self.latch[off as usize],
             _ => 0,
@@ -191,7 +200,9 @@ impl IoDevice for U64Io {
 }
 
 pub fn install(map: &mut IoMap, cfg: &MachineConfig) {
-    map.add(BASE, SIZE, Box::new(U64Io { hpd: cfg.screen.plugged(), ..U64Io::new() }));
+    let c64u = cfg.board == Board::C64U && cfg.trx_io != TrxIo::On;
+    let blackboard = if c64u { BLACKBOARD_C64U } else { BLACKBOARD_U64II };
+    map.add(BASE, SIZE, Box::new(U64Io { hpd: cfg.screen.plugged(), blackboard, ..U64Io::new() }));
 }
 
 #[cfg(test)]
@@ -209,6 +220,18 @@ mod tests {
         let mut console = Vec::new();
         let mut ctx = IoCtx { stall: 0, now: 0, pc: 0, ram: &mut ram, irq: &mut irq, console: &mut console };
         f(&mut ctx)
+    }
+
+    /// Issue #55: U64II_BLACKBOARD reads 0 on a C64U board, 1 on the U64-II and on a C64U with the TRX bitstream.
+    #[test]
+    fn blackboard_follows_the_board() {
+        use crate::devices::board::rig::{cfg, Rig};
+        const ADDR: u32 = BASE + BLACKBOARD;
+        let read = |board, trx_io| Rig::with_cfg(install, &MachineConfig { board, trx_io, ..cfg() }).r8(ADDR);
+        assert_eq!(read(Board::U64II, TrxIo::Off), 0x01);
+        assert_eq!(read(Board::C64U, TrxIo::Off), 0x00);
+        assert_eq!(read(Board::C64U, TrxIo::On), 0x01, "the TRX bitstreams answer 1 on any board");
+        assert_eq!(read(Board::U64II, TrxIo::On), 0x01);
     }
 
     /// 00 §3 T0 constant reads; writes to the same offsets do not change them (M5, M6).
