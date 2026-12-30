@@ -21,7 +21,7 @@ mod usbdir;
 mod vice;
 mod window;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
@@ -96,13 +96,17 @@ pub struct ModelArgs {
     /// ITU capability word, hex [default: 34000226, an XC7A100T; with --board c64u 24000226, an XC7A50T]
     #[arg(long, value_parser = parse_hex)]
     caps: Option<u32>,
-    /// The board: u64ii (default) or c64u, the C64 Ultimate: the Bling Board, an XC7A50T and the W25Q128 flash. --caps
-    /// and --flash-chip win over what the model picks
-    #[arg(long, value_name = "MODEL", value_parser = ["u64ii", "c64u"])]
+    /// The board: u64ii (default); c64u, the C64 Ultimate: the Bling Board, an XC7A50T and the W25Q128 flash; or c64cu,
+    /// the C64C Ultimate: the same board with an XC7A100T. --caps and --flash-chip win over what the model picks
+    #[arg(long, value_name = "MODEL", value_parser = ["u64ii", "c64u", "c64cu"])]
     board: Option<String>,
-    /// The SPI flash chip: s25fl128l or w25q128 [default: w25q128 with --board c64u, else s25fl128l]
+    /// The SPI flash chip: s25fl128l or w25q128 [default: w25q128 with --board c64u or c64cu, else s25fl128l]
     #[arg(long, value_enum, value_name = "CHIP")]
     flash_chip: Option<FlashChipArg>,
+    /// The FPGA core number as the firmware shows it, e.g. 126 [default: that of the firmware's bitstream for this
+    /// FPGA type, else 125]
+    #[arg(long, value_name = "CORE", value_parser = ue2_core::fpgacore::parse_core)]
+    fpga_core: Option<u8>,
 }
 
 /// `CAPAB_FPGA_TYPE`, capability bits 29:28 (itu.h): 2 the XC7A50T, 3 the XC7A100T (w25q_flash.cc:82-84).
@@ -118,29 +122,64 @@ impl ModelArgs {
     /// board's FPGA type) and the chip (`--flash-chip`, else the board's). Returns the start-up line that names the
     /// chip and where it came from.
     pub fn apply(&self, cfg: &mut MachineConfig) -> String {
-        let c64u = self.board.as_deref() == Some("c64u");
-        if c64u {
+        let board = self.board.as_deref();
+        if matches!(board, Some("c64u" | "c64cu")) {
             cfg.board = ue2_core::devices::board::Board::C64U;
         }
-        match self.caps {
-            Some(caps) => {
+        match (self.caps, board) {
+            (Some(caps), _) => {
                 cfg.capabilities = caps;
                 cfg.capabilities_explicit = true;
             }
-            // S47 D2: the C64U's FPGA is the XC7A50T.
-            None if c64u => cfg.capabilities = cfg.capabilities & !CAPAB_FPGA_TYPE | 2 << 28,
-            None => {}
+            // S47 D2: the C64U's FPGA is the XC7A50T. The C64C boards have the XC7A100T (issue #55).
+            (None, Some("c64u")) => cfg.capabilities = cfg.capabilities & !CAPAB_FPGA_TYPE | 2 << 28,
+            (None, Some("c64cu")) => cfg.capabilities = cfg.capabilities & !CAPAB_FPGA_TYPE | 3 << 28,
+            (None, _) => {}
         }
-        let (chip, why) = match (self.flash_chip, self.board.as_deref()) {
+        let (chip, why) = match (self.flash_chip, board) {
             (Some(FlashChipArg::S25fl128l), _) => (FlashChip::S25fl128l, "--flash-chip"),
             (Some(FlashChipArg::W25q128), _) => (FlashChip::W25q128, "--flash-chip"),
             (None, Some("c64u")) => (FlashChip::W25q128, "--board c64u"),
+            (None, Some("c64cu")) => (FlashChip::W25q128, "--board c64cu"),
             (None, Some(_)) => (FlashChip::S25fl128l, "--board u64ii"),
             (None, None) => (FlashChip::S25fl128l, "default"),
         };
         cfg.flash_chip = chip;
         format!("flash: {} ({why}), FPGA type {}", chip.name(), cfg.capabilities >> 28 & 3)
     }
+
+    /// The core number into `cfg` (issue #55): `--fpga-core`, else that of the first `.bit` header for the machine's
+    /// FPGA type in the `firmware` file, else at the start of the `flash` image; a header not in
+    /// `fpgacore::KNOWN`, or none, leaves the default. Call after [`Self::apply`]. Returns the start-up line.
+    pub fn apply_core(&self, cfg: &mut MachineConfig, firmware: Option<&Path>, flash: Option<&Path>) -> String {
+        use ue2_core::fpgacore;
+        if let Some(core) = self.fpga_core {
+            cfg.fpga_version = core;
+            return format!("fpga core: 1{core:02X} (--fpga-core)");
+        }
+        let fpga_type = cfg.capabilities >> 28 & 3;
+        let found = firmware
+            .and_then(|path| Some((path, fpgacore::in_file(&std::fs::read(path).ok()?, fpga_type)?)))
+            .or_else(|| flash.and_then(|path| Some((path, fpgacore::at_start(&file_start(path)?, fpga_type)?))));
+        let Some((path, header)) = found else {
+            return format!("fpga core: 1{:02X} (default)", cfg.fpga_version);
+        };
+        match header.known() {
+            Some(known) => {
+                cfg.fpga_version = known.core;
+                format!("fpga core: 1{:02X} (bitstream {header} in {}: {})", known.core, path.display(), known.what)
+            }
+            None => format!("fpga core: 1{:02X} (default; bitstream {header} in {} not known)", cfg.fpga_version, path.display()),
+        }
+    }
+}
+
+/// The first 4 KiB of a file, where a flash image holds the bitstream's header; None if it cannot be read.
+fn file_start(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut start = Vec::new();
+    std::fs::File::open(path).ok()?.take(4096).read_to_end(&mut start).ok()?;
+    Some(start)
 }
 
 /// The C64 behind the cart/DMA registers (docs/specs/S14-c64-trx64.md).
@@ -348,6 +387,8 @@ fn run(a: RunArgs) -> Result<()> {
         cfg.clocks_per_insn = c;
     }
     cfg.flash_image = a.flash;
+    let (firmware, flash) = (cfg.elf.clone(), cfg.flash_image.clone());
+    eprintln!("{}", a.model.apply_core(&mut cfg, Some(&firmware), flash.as_deref()));
     cfg.sd_image = a.sd;
     cfg.overlay_ui = !a.no_overlay_ui;
     cfg.trx_io = match a.trx_io {
@@ -439,11 +480,17 @@ mod tests {
     use super::*;
     use ue2_core::devices::board::Board;
 
-    /// `ue2emu run ARGS`, its model applied to a fresh configuration.
-    fn run_model(args: &[&str]) -> (MachineConfig, String) {
+    /// `ue2emu run ARGS`, parsed.
+    fn run_args(args: &[&str]) -> RunArgs {
         let argv: Vec<OsString> = ["ue2emu", "run"].iter().chain(args).map(OsString::from).collect();
         let argv = config::with_file(Cli::command(), argv).unwrap();
         let Cmd::Run(a) = Cli::try_parse_from(argv).unwrap().cmd else { panic!("run") };
+        *a
+    }
+
+    /// `ue2emu run ARGS`, its model applied to a fresh configuration.
+    fn run_model(args: &[&str]) -> (MachineConfig, String) {
+        let a = run_args(args);
         let mut cfg = MachineConfig::new(PathBuf::new(), PathBuf::new());
         let line = a.model.apply(&mut cfg);
         (cfg, line)
@@ -470,6 +517,67 @@ mod tests {
         assert_eq!((chip, line.as_str()), (FlashChip::S25fl128l, "flash: S25FL128L (--flash-chip), FPGA type 2"));
         let (chip, caps, ..) = pick(&["--flash-chip", "w25q128"]);
         assert_eq!((chip, caps), (FlashChip::W25q128, 0x3400_0226), "a 100T U64-II with the W25Q");
+        // Issue #55: the C64C Ultimate is the C64U's board with the XC7A100T.
+        let (chip, caps, explicit, c64u, line) = pick(&["--board", "c64cu"]);
+        assert_eq!((chip, caps, explicit, c64u), (FlashChip::W25q128, 0x3400_0226, false, true));
+        assert_eq!(line, "flash: W25Q128 (--board c64cu), FPGA type 3");
+        assert_eq!(pick(&["--board", "c64cu", "--caps", "24000226"]).1, 0x2400_0226, "--caps wins");
+    }
+
+    /// Issue #55: the core number from the firmware's bitstream for the machine's FPGA type, else from the flash;
+    /// --fpga-core wins.
+    #[test]
+    fn the_core_number_follows_the_firmware() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bit = |part: &str, date: &str, time: &str| {
+            let mut out = vec![0x00, 0x09, 0x0F, 0xF0, 0x0F, 0xF0, 0x0F, 0xF0, 0x0F, 0xF0, 0x00, 0x00, 0x01];
+            for (key, text) in [(b'a', "u64_mk2_artix;UserID=0XFFFFFFFF;Version=2024.1"), (b'b', part), (b'c', date), (b'd', time)] {
+                out.push(key);
+                out.extend_from_slice(&(text.len() as u16 + 1).to_be_bytes());
+                out.extend_from_slice(text.as_bytes());
+                out.push(0);
+            }
+            out
+        };
+        // An update file with both 1.2.1 bitstreams, a flash with 1.1.0's at 0.
+        let firmware = tmp.path().join("update.ue2");
+        let mut data = vec![0x13; 64];
+        data.extend(bit("7a50tfgg484", "2026/09/29", "20:08:54"));
+        data.extend(bit("7a100tfgg484", "2026/09/29", "20:38:58"));
+        std::fs::write(&firmware, data).unwrap();
+        let flash = tmp.path().join("flash.bin");
+        std::fs::write(&flash, bit("7a50tfgg484", "2026/02/28", "17:51:28")).unwrap();
+        let other = tmp.path().join("ultimate.app");
+        std::fs::write(&other, [0x13; 64]).unwrap();
+        let core = |args: &[&str], firmware: &Path, flash: Option<&Path>| {
+            let a = run_args(args);
+            let mut cfg = MachineConfig::new(PathBuf::new(), PathBuf::new());
+            a.model.apply(&mut cfg);
+            let line = a.model.apply_core(&mut cfg, Some(firmware), flash);
+            (cfg.fpga_version, line)
+        };
+        let (version, line) = core(&["--board", "c64u"], &firmware, Some(&flash));
+        assert_eq!(version, 0x26);
+        assert!(line.starts_with("fpga core: 126 (bitstream u64_mk2_artix 7a50tfgg484 2026/09/29 20:08:54 in "), "{line}");
+        assert!(line.ends_with(": Commodore 1.2.1, measured)"), "{line}");
+        let (version, line) = core(&["--board", "c64cu"], &firmware, None);
+        assert_eq!(version, 0x26);
+        assert!(line.contains("7a100tfgg484") && line.ends_with("taken as the XC7A50T's)"), "{line}");
+        // No bitstream in the file: the flash's, here 1.1.0's; on a 100T that one does not fit.
+        assert_eq!(core(&["--board", "c64u"], &other, Some(&flash)).0, 0x25);
+        assert_eq!(core(&["--board", "c64cu"], &other, Some(&flash)), (0x25, "fpga core: 125 (default)".into()));
+        assert_eq!(core(&["--board", "c64u"], &other, None), (0x25, "fpga core: 125 (default)".into()));
+        // --fpga-core wins, also from a config file.
+        assert_eq!(core(&["--board", "c64u", "--fpga-core", "127"], &firmware, None), (0x27, "fpga core: 127 (--fpga-core)".into()));
+        let file = tmp.path().join("ue2emu.toml");
+        std::fs::write(&file, "fpga-core = 126\n").unwrap();
+        assert_eq!(core(&["--config", file.to_str().unwrap()], &other, None).0, 0x26);
+        // A bitstream for the FPGA type that is not a known one keeps the default and says so.
+        let unknown = tmp.path().join("unknown.ue2");
+        std::fs::write(&unknown, bit("7a50tfgg484", "2025/01/01", "00:00:00")).unwrap();
+        let (version, line) = core(&["--board", "c64u"], &unknown, None);
+        assert_eq!(version, 0x25);
+        assert!(line.starts_with("fpga core: 125 (default; bitstream u64_mk2_artix 7a50tfgg484 2025/01/01 00:00:00 in "), "{line}");
     }
 
     /// S47 T5: `flash-chip` and `board` as `--config` keys.

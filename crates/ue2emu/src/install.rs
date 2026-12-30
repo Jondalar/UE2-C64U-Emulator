@@ -245,6 +245,8 @@ fn build(args: &InstallArgs) -> Result<Machine> {
     let roms = args.roms.clone().unwrap_or_else(|| crate::repo_root().join("firmware/1541ultimate/roms"));
     let mut cfg = MachineConfig::new(args.update.clone(), roms);
     eprintln!("install: {}", args.model.apply(&mut cfg));
+    // The updater runs on the core in the flash, not on the one it brings.
+    eprintln!("install: {}", args.model.apply_core(&mut cfg, None, Some(&args.flash)));
     cfg.flash_image = Some(args.flash.clone());
     cfg.overlay_ui = false;
     let mut bus = SystemBus::new();

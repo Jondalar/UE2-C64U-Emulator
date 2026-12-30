@@ -145,9 +145,10 @@ is RESTORE.
 | `--firmware ELF` (alias `--elf`) | Firmware image: `ultimate.elf` (with symbols), `ultimate.app`, a `.ue2`, or a MultiCore `.txu` (its app part; the host bitstream is not used); default `firmware/1541ultimate/target/u64ii/riscv/ultimate/result/ultimate.elf` |
 | `--roms DIR` | Firmware roms directory: overlay font `chars.bin`, TRX64 ROM seeds, `--c64-roms` source; default `firmware/1541ultimate/roms` |
 | `--flash FILE` | Persistent SPI flash image, created erased if missing |
-| `--caps HEX` | ITU capability word; default `34000226`, FPGA type 3 (XC7A100T), drive B's bit included since S27; with `--board c64u` `24000226`, FPGA type 2 (XC7A50T). Given explicitly it is used as it stands, so the frontend adds none of its own bits (EEPROM, UCI, sampler) — that is how a machine without one of them is modelled |
-| `--board MODEL` | The board: `u64ii` (default) or `c64u`. The revision register says `0x17` either way -- it is one piece of hardware -- and `c64u` makes `BLINGBOARD_INSTALLED` answer present, the LED and keyboard controller the C64U carries (3.15 reads it once, for a heading in the LED settings; a firmware built from Commodore's branch reads it for `isCommodoreBoard()`). `c64u` also picks what was measured on a C64U: the XC7A50T and the W25Q128 flash. `--caps` and `--flash-chip` win over the model (S47) |
-| `--flash-chip CHIP` | The SPI flash chip: `s25fl128l` (JEDEC `01 60 18`, config pages at 0xFE8000) or `w25q128` (JEDEC `EF 40 18`, 16 config pages at 0xFF0000, status registers and block protection, all 0 at every start); default `w25q128` with `--board c64u`, else `s25fl128l`. The start-up line names it: `flash: W25Q128 (--board c64u), FPGA type 2`. A 100T with the W25Q: `--flash-chip w25q128` without a board, or `--board c64u --caps 34000226` |
+| `--caps HEX` | ITU capability word; default `34000226`, FPGA type 3 (XC7A100T), drive B's bit included since S27; with `--board c64u` `24000226`, FPGA type 2 (XC7A50T); with `--board c64cu` `34000226`. Given explicitly it is used as it stands, so the frontend adds none of its own bits (EEPROM, UCI, sampler) — that is how a machine without one of them is modelled |
+| `--board MODEL` | The board: `u64ii` (default), `c64u` or `c64cu`. The revision register says `0x17` either way -- it is one piece of hardware -- and `c64u` makes `BLINGBOARD_INSTALLED` answer present, the LED and keyboard controller the C64U carries (3.15 reads it once, for a heading in the LED settings; a firmware built from Commodore's branch reads it for `isCommodoreBoard()`). `c64u` also picks what was measured on a C64U: the XC7A50T, the W25Q128 flash and U64II_BLACKBOARD 0x00 (1.2.1's updater refuses a board that reads 1; with `--trx-io` it reads 1 as in the TRX hosts). `c64cu` is the C64C Ultimate: the same board with the XC7A100T; what was not read on a C64C is taken as the C64U's. `--caps` and `--flash-chip` win over the model (S47 §2, §9) |
+| `--flash-chip CHIP` | The SPI flash chip: `s25fl128l` (JEDEC `01 60 18`, config pages at 0xFE8000) or `w25q128` (JEDEC `EF 40 18`, 16 config pages at 0xFF0000, status registers and block protection, all 0 at every start); default `w25q128` with `--board c64u` or `c64cu`, else `s25fl128l`. The start-up line names it: `flash: W25Q128 (--board c64u), FPGA type 2`. A 100T with the W25Q: `--flash-chip w25q128` without a board, or `--board c64cu` |
+| `--fpga-core CORE` | The FPGA core number as the firmware shows it ("Ultimate FPGA core: 126"): `1` and two hex digits. Default: that of the firmware file's bitstream for this FPGA type, else of the bitstream at flash 0, if it is a released one (S47 §9: Commodore 1.1.0 125, 1.2.1 126); otherwise 125. The start-up line says where it came from: `fpga core: 126 (bitstream u64_mk2_artix 7a50tfgg484 2026/09/29 20:08:54 in update_1.2.1.ue2: Commodore 1.2.1, measured)` |
 | `--no-overlay-ui` | Do not seed the overlay user interface into blank flash config |
 | `--settings FILE.cfg` | Firmware settings from a `.cfg` in the firmware's own format, written into the flash before boot at every start; only the settings to change are needed; repeatable, later files win; a bad value stops the start. `ue2emu settings [--firmware F]` prints every setting of an image with its default (`docs/specs/S21-settings.md`) |
 
@@ -407,7 +408,7 @@ target/release/ue2emu run --flash run/flash.bin
 | `--reformat-flash` | Answer Yes to "Reformat Flash Disk?": erases everything on `/flash` (ROMs, carts, web UI, your files) |
 | `--reset-config` | Answer Yes to "Reset Configuration?": resets all saved settings |
 | `--c64 trx64\|none` | C64 behind the cart/DMA registers, as for `run` |
-| `--board`, `--caps`, `--flash-chip` | The machine the updater runs on, as for `run` (section 3): `--board c64u` gives the C64U's XC7A50T and W25Q128 |
+| `--board`, `--caps`, `--flash-chip`, `--fpga-core` | The machine the updater runs on, as for `run` (section 3): `--board c64u` gives the C64U's XC7A50T and W25Q128, `c64cu` the C64C's XC7A100T. The core number comes from the bitstream already at flash 0, not from the update file: the updater runs on the installed core |
 | `--roms DIR` | Firmware roms directory that seeds the TRX64 ROMs; default `firmware/1541ultimate/roms` |
 | `--timeout S` | Emulated seconds without the updater's power-off request before giving up; default 600 |
 | `--c64-roms [DIR]` | After the updater and the flash check, put KERNAL, BASIC and CHAR from DIR (default `--roms`) into `/flash/roms`. It runs afterwards because the updater reformats a `/flash` that holds files |
@@ -437,11 +438,16 @@ install: flash 0x000000: host bitstream, 1549789 bytes, key cd508203; the slot e
 install: flash 0x220000: app, 1106496 bytes, identical to trx64host_update_b4730f57.txu
 ```
 
-### C64U, 100T and older images
+### C64U, C64C, 100T and older images
 
 - **`--board c64u`** runs the updater on the XC7A50T with the W25Q128: Commodore's `c64u_v1.1.0.ue2` writes its
   application to 0x220000, the firmware keeps its 16 config pages at 0xFF0000 and `/flash` at 0x400000. MultiCore's
-  tester updater passes its W25Q128 and FPGA checks there, also in its board build (S47 §4).
+  tester updater passes its W25Q128 and FPGA checks there, also in its board build (S47 §4). Commodore's
+  `update_1.2.1.ue2` installs there too (before 0.8.3 it said "not from Commodore" and switched off, issue #55).
+- **`--board c64cu`**, the C64C: `update_1.2.1.ue2` writes its 100T bitstream to 0 and its application to 0x3C0000,
+  as on dabbler77's C64C (S47 §9).
+- **Updates that check the core.** A patch for 1.2.1 that wants core 126 refuses on an erased flash ("Mismatching
+  FPGA: 125"), as on a C64U still on 1.1.0's core. Install 1.2.1 first, or give `--fpga-core 126`.
 - **100T with the W25Q** (`--flash-chip w25q128`): the upstream `update.ue2` writes its application to 0x3C0000,
   `/flash` stays at 0x580000, the config pages move to 0xFF0000.
 - **Older images.** A flash image made with `--board c64u` before S47 was a 100T with the S25FL128L. It keeps working

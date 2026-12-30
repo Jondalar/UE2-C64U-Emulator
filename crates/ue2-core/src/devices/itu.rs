@@ -48,9 +48,6 @@ const IRQ_HIGH_EN: u32 = 0x27;
 const IRQ_HIGH_ACT: u32 = 0x28;
 const PRINTER_BUSY: u32 = 0x29;
 
-/// ITU_FPGA_VERSION. The U64-II `g_version` is unknown and cosmetic (02 Q4); this is the open U2+ top value
-/// (ultimate_logic_32.vhd:13).
-const FPGA_VERSION: u8 = 0x25;
 /// UART_FLAGS: TX done/idle, TX FIFO never full, no RX data (02 H1, 00 B1, uart_peripheral_io.vhd:208-215).
 const UART_FLAGS_IDLE: u8 = 0x40;
 /// ITU_TIMER step: `c_timer_div` = 5 ticks of the 1 µs tick (itu.vhd:50,92-105) = 500 clocks.
@@ -70,6 +67,8 @@ pub struct Busy {
 
 pub struct Itu {
     pub capabilities: u32,
+    /// ITU_FPGA_VERSION, `MachineConfig::fpga_version` (issue #55, `crate::fpgacore`).
+    pub fpga_version: u8,
     pub menu_button: bool,
     /// S42: with `--trx-io` buttons 1 and 2 are the ESP32 events' holds and nothing else (ultimate_sys.vhd:793-795);
     /// [`Self::menu_button`] is then not read.
@@ -97,9 +96,10 @@ pub struct Itu {
 }
 
 impl Itu {
-    pub fn new(capabilities: u32) -> Self {
+    pub fn new(capabilities: u32, fpga_version: u8) -> Self {
         Itu {
             capabilities,
+            fpga_version,
             menu_button: false,
             esp: None,
             timer: 0,
@@ -209,7 +209,7 @@ impl Itu {
                 Some(esp) => u8::from(esp.freeze(now)) << 7 | u8::from(esp.menu(now)) << 6,
                 None => u8::from(self.menu_button) << 6,
             },
-            FPGA_VERSION_REG => FPGA_VERSION,
+            FPGA_VERSION_REG => self.fpga_version,
             // Big-endian capability word (itu.vhd:184-191, itu.c:23-26, 02 H9-H11).
             o @ CAPABILITIES_0..=CAPABILITIES_3 => self.capabilities.to_be_bytes()[(o - CAPABILITIES_0) as usize],
             // Only FLAGS reads non-zero: RX FIFO empty, ICTRL without `g_impl_irq` (uart_peripheral_io.vhd:219-223).
@@ -296,7 +296,7 @@ impl IoDevice for Itu {
 }
 
 pub fn install(map: &mut IoMap, cfg: &MachineConfig) {
-    map.add(ITU_BASE, ITU_SIZE, Box::new(Itu::new(cfg.capabilities)));
+    map.add(ITU_BASE, ITU_SIZE, Box::new(Itu::new(cfg.capabilities, cfg.fpga_version)));
 }
 
 #[cfg(test)]
@@ -318,7 +318,7 @@ mod tests {
 
     impl Rig {
         fn new() -> Self {
-            Rig { itu: Itu::new(0x3400_0222), irq: IrqState::new(), console: Vec::new(), now: 0 }
+            Rig { itu: Itu::new(0x3400_0222, crate::fpgacore::DEFAULT), irq: IrqState::new(), console: Vec::new(), now: 0 }
         }
 
         fn rd(&mut self, off: u32) -> u8 {
@@ -504,7 +504,16 @@ mod tests {
     fn capabilities_big_endian_and_fpga_version() {
         let mut r = Rig::new();
         assert_eq!([r.rd(0x0C), r.rd(0x0D), r.rd(0x0E), r.rd(0x0F)], [0x34, 0x00, 0x02, 0x22]);
-        assert_eq!(r.rd(0x0B), FPGA_VERSION);
+        assert_eq!(r.rd(0x0B), crate::fpgacore::DEFAULT);
+    }
+
+    /// Issue #55: ITU_FPGA_VERSION is the configured core number.
+    #[test]
+    fn fpga_version_from_the_config() {
+        use crate::devices::board::rig::{cfg, Rig as BoardRig};
+        let mut rig = BoardRig::with_cfg(install, &MachineConfig { fpga_version: 0x26, ..cfg() });
+        assert_eq!(rig.r8(ITU_BASE + FPGA_VERSION_REG), 0x26);
+        assert_eq!(BoardRig::new(install).r8(ITU_BASE + FPGA_VERSION_REG), crate::fpgacore::DEFAULT);
     }
 
     #[test]
@@ -588,7 +597,7 @@ mod tests {
         r.wr(0x06, 200);
         r.now = start + TICK;
         assert_eq!([0x0C, 0x0D, 0x0E, 0x0F].map(|o| r.itu.peek8(o)), [0x34, 0x00, 0x02, 0x22]);
-        assert_eq!([0x0B, 0x0A, 0x12, 0x1E].map(|o| r.itu.peek8(o)), [FPGA_VERSION, 0x40, 0x40, 0x40]);
+        assert_eq!([0x0B, 0x0A, 0x12, 0x1E].map(|o| r.itu.peek8(o)), [crate::fpgacore::DEFAULT, 0x40, 0x40, 0x40]);
         assert_eq!([0x22, 0x23, 0x06].map(|o| r.itu.peek8(o)), [0x12, 0x34, 200], "timers as of the last write");
         assert_eq!([0x07, 0x08, 0x09].map(|o| r.itu.peek8(o)), [0x01, 0xA0, 0xFF]);
         assert_eq!([0x00, 0x01, 0x03, 0x05].map(|o| r.itu.peek8(o)), [0; 4], "IRQ core not reachable");

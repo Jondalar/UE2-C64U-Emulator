@@ -229,6 +229,7 @@ Extractor totals: Gideon has 2161 hits and 342 distinct R/W addresses; Commodore
 - **Gating is by capability bits** (`itu.h:49-73`). `BOARDREV` selects PLL/I²C channel and the Elite/joyswap option (`product.cc:42-81`, `u64ii_init.cc:152,164`). `getProductId()` is compile-time Elite II for `U64==2` (`product.cc:84-97`).
 - **Gideon already knows the C64U:** "C64U Specific Settings" (`u64_config.cc:943`) and `.CFW` "Commodore compatible multi-target firmware" (`filetype_u2p.cc:78-84`).
 - **No refusal logic in the 1.1.0 app:** neither app refuses to run on any FPGA version, board revision or core version. Commodore's changelog says a future update "may introduce safeguards"; nothing like that is in the 1.1.0 app.
+- **1.2.1 brings them (issue #55, UE2 S47 §9):** its updater refuses a board whose BLACKBOARD (0x10100407) reads 1 ("not from Commodore") and switches the machine off; a C64U reads 0. Patches for 1.2.1 check the core number (`FPGA_VERSION` 0x26, core 126) and refuse 125, 1.1.0's core.
 
 ### 5.6 CPU instruction-set contract (breaking) [V source; E runtime effect]
 

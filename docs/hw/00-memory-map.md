@@ -140,7 +140,7 @@ Build defines: `-DRISCV -DU64=2 -DUSB2513 -DOS -DIOBASE=0x10000000 -DU2P_IO_BASE
 | 0x10100403 | U64_CART_DETECT | 03, 10 | 0x03 | external cart emulation |
 | 0x10100404-0x10100405 | HDMI_PLL_RESET / USERPORT_EN | 03 | WI / latch | same |
 | 0x10100406 | U64II_KEYB_JOY (R joystick lines, W swap) | 03, 05 | R 0xFF | host joystick |
-| 0x10100407 | U64II_BLACKBOARD | 03, 10 | 0x01 | same |
+| 0x10100407 | U64II_BLACKBOARD | 03, 10 | 0x01 on `u64ii` and with `--trx-io`; 0x00 on `c64u`/`c64cu`, measured on a C64U (issue #55, S47 §9) | same |
 | 0x10100408-0x10100409 | HDMI_ENABLE / INT_CONNECTORS | 03, 10 | WI | store |
 | 0x1010040A / 0x1010040B | KEYB_COL (W) / KEYB_ROW (R, also W 0xFF) | 03, 05 | COL latch, ROW = 0xFF (stable) | 8×8 matrix from host keys |
 | 0x1010040C-0x1010040F | LEDSTRIP_EN, PWM_DUTY, CASELED_SELECT, ETHSTREAM_ENA (read-modify-write) | 03, 10 | latch + readback | same |
@@ -327,7 +327,7 @@ Order is derived from: crt0.S:53-218, the `.init_array` order (ELF), riscv_main.
 | CART_DETECT 0x10100403 | 0x03 |
 | KEYB_JOY 0x10100406 | 0xFF |
 | KEYB_ROW 0x1010040B | 0xFF |
-| BLACKBOARD 0x10100407 | 0x01 |
+| BLACKBOARD 0x10100407 | 0x01 (`u64ii`); 0x00 on a C64U board (S47 §9) |
 
 - C64 cart regs: latches, STOP instant, CLOCK_DETECT 0x01 (bit4 = 0; bits 2/3 = 0, and their only reader `C64::get_exrom_game` has no caller, c64.h:323-325).
 - DMA window: 64 K array; $D012 = 0xFF (or a counter), $DC00/$DC01 = 0xFF.
@@ -359,7 +359,7 @@ Order is derived from: crt0.S:53-218, the `.init_array` order (ELF), riscv_main.
 | C11 | DMA reads at T0: doc 03 says $D012 and SID/CIA reads = 0xFF. Doc 10 says $D012 per-read counter, $D400-$D7FF = 0 | Re-read u64_config.cc:2236-2240, 2355-2377, 576-640: every SID probe returns "none" for 0x00, 0xFF or RAM-like readback (`buffer[17]==2` needed, IDs 1D F5 / 'S''W' / 'N''O'). $D012 only needs to hit 0xFF. **Both are valid.** CIA $DC01 must be stable 0xFF and $DC00 must return 0xFF after 0xFF is written (constant 0xFF satisfies both) |
 | C12 | ITU_TIMER "instant 0 is fine" (doc 01/02 T0) vs "instant 0 exhausts the stop budgets" (doc 02 H3, doc 10 H3) | Consistent if C64_STOP bit1 is instant. The budgets only fall through to the forced-stop poll (c64.cc:490-497), which then succeeds at once. A real countdown is preferred for T1 timing |
 | C13 | Unmapped-read value: doc 07 H1 notes 0xFF causes "SD Error!"; doc 01 H16 says reads return 0 | Use **0** as the global default. 0xFF breaks SD (CD=1), I2C (BUSY), UART (TxFull), WD177x, UCI and more |
-| C14 | Minor T0 constant differences: 0x10100406 0x1F (doc 03) vs 0xFF (doc 05); BLACKBOARD 0x01 (doc 03) vs 0x00/0x01 (doc 10) | Equivalent. Choose 0xFF and 0x01 |
+| C14 | Minor T0 constant differences: 0x10100406 0x1F (doc 03) vs 0xFF (doc 05); BLACKBOARD 0x01 (doc 03) vs 0x00/0x01 (doc 10) | Choose 0xFF. BLACKBOARD is per board since S47 §9: 0x01 on the U64-II, 0x00 on a C64U (measured) |
 | C15 | Docs 07 H13 and 09 H1 describe "bus fault → crash" | Those describe a faulting emulator. Hardware has no bus errors (doc 01 H16). Never fault |
 | C16 | Doc 04 cites `wishbone2memio.vhd` for multi-byte IO; the others cite `rvlite/bus_converter.vhd` | Same semantics (sequential bytes, ascending address, LSB first). Per C1, the rvlite bridge is the relevant one |
 | C17 | Doc 01 notes `recovery/u64ii/ultimate.bin` has almost no M-extension words | Irrelevant: the locally built ELF (above) is authoritative for instruction coverage |
@@ -395,7 +395,7 @@ Order is derived from: crt0.S:53-218, the `.init_array` order (ELF), riscv_main.
 ### B. Values the firmware reads that are not derivable from source
 
 1. **Q-B1: Capabilities.** The exact capability word (feature bits and FPGA type 2 vs 3) on U64E-II and on C64 Ultimate. The boot log line `*** FPGA Capabilities: %8x ***` (ultimate.cc:90) settles it. (01 Q2; 02 Q1; 03 Q7, Q9; 06 Q3; 09 Q6; 11 Q1; 12 Q1)
-2. **Q-B2: ITU generics.** `g_edge_init`/`g_edge_write` (0x85 assumed, §3 C2), `g_version` (0x25 assumed, the ultimate_logic_32.vhd:13 default), UART generics. (01 Q2; 02 Q2, Q4, Q8; 09 Q2; 11 Q3)
+2. **Q-B2: ITU generics.** `g_edge_init`/`g_edge_write` (0x85 assumed, §3 C2), `g_version` (C64U measured: 0x25 on 1.1.0, 0x26 on 1.2.1, S47 §9; the Elite II's unknown, 0x25 assumed), UART generics. (01 Q2; 02 Q2, Q4, Q8; 09 Q2; 11 Q3)
 3. **Q-B3: Board revision.** BOARDREV values on shipped boards, C64U vs U64E-II. (03 Q7, Q8)
 4. **Q-B4: C64 core.** `C64_CORE_VERSION`; power-on state of C64_MODE reset / C64_STOP; CLOCK_DETECT bits 1/2/3/5. (10 Q1, Q6, Q13)
 5. **Q-B5: Flash part.** S25FL128L (24 config pages at 0xFE8000) or W25Q128 (16 at 0xFF0000)? This decides which `Flash` subclass answers `get_flash()` and hence the UID/MAC source. (06 Q1; 08 Q6) Answered for the C64U: W25Q128JV (S47 §1); open for the Elite II.
@@ -415,7 +415,7 @@ Order is derived from: crt0.S:53-218, the `.init_array` order (ELF), riscv_main.
 3. **Q-C3: Keyboard.**
    - Keyboard scanner behind `scan_enable`, and how its results reach KEYB_ROW/JOY (03 Q2; 05 Q6).
    - Blingboard RX semantics and LEDs (03 Q4; 05 Q8).
-   - BLACKBOARD meaning (03 Q6).
+   - BLACKBOARD meaning (03 Q6). Measured values: 0x00 on a C64U, which Commodore's 1.2.1 updater requires (S47 §9).
 4. **Q-C4: Board peripherals.**
    - PLL and expander part numbers (03 Q5).
    - LED-strip mapping arithmetic (03 Q12).

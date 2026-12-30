@@ -6,8 +6,10 @@ One line per feature, as of 0.8.2 (TRX64 v0.14.8). Details: `docs/status/`, spec
 ## Firmware and board
 
 - Runs the unmodified firmware application: `ultimate.elf` or the application inside a `.ue2` update.
-- Ultimate 64 Elite II and C64 Ultimate (`--board u64ii|c64u`); Commodore C64U firmware 1.1.0 boots. `c64u` is the
-  measured C64U: XC7A50T and the W25Q128 flash (S47).
+- Ultimate 64 Elite II, C64 Ultimate and C64C Ultimate (`--board u64ii|c64u|c64cu`); Commodore C64U firmware 1.1.0
+  and 1.2.1 boot and install. `c64u` is the measured C64U: XC7A50T, the W25Q128 flash, BLACKBOARD 0; `c64cu` the same
+  board with the XC7A100T (S47).
+- The FPGA core number from the firmware's bitstream (1.1.0: 125, 1.2.1: 126), or `--fpga-core` (S47 §9).
 - SPI flash chip S25FL128L or W25Q128JV (`--flash-chip`), the W25Q with its status registers and block protection; a
   100T with either chip (S47).
 - `ue2emu install`: runs a `.ue2` updater into a flash image, as on the device, on the machine `--board`, `--caps` and
