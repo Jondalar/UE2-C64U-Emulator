@@ -58,7 +58,7 @@ Scenario: the PETSCII Fighter run is a feature
 | T1 | P1 | Every `sample` of C64RE's `VOCABULARY` for a built form parses to the same step; every refused construct is a parse error with its line | `scenario::tests` |
 | T2 | P1, P3 | Waits and holds run to absolute C64 cycle targets: N frames = N × the machine's frame (19656 PAL, 17095 NTSC cycles), no drift over 1000 steps | `scenario::tests` against a fake target |
 | T3 | P2 | Checks decided after the steps above them; verdicts and exit codes as `feature-run.ts` | `scenario::tests` |
-| T4 | P1-P4 | A feature against the booted 1.2.1 firmware: READY., a typed line, a memory check, a PC breakpoint, a capture | `scripts/smoke-scenario.sh` |
+| T4 | P1-P4 | A feature against the booted firmware (Gideon's 3.16 on a U64-II): READY., a typed line, a memory check, a PC breakpoint, a capture, the model set and switched | `scripts/smoke-scenario.sh`, part of `scripts/gate.sh` |
 | T5 | all | The PETSCII Fighter feature (`run/pfu/`) | by hand, with Alex |
 | T6 | D6 | `--input-offset`, `--jitter-seed`, `--sweep`: the offsets `input-offset.ts` computes (murmur3 finaliser, per step index), presses scheduled at the cycle, listed in the result | `scenario::tests` |
 | T7 | D5 | `emu_scenario` runs a feature and returns its verdicts | `scripts/mcp-smoke.py` |
@@ -130,7 +130,7 @@ after each slice). `ue2-mcp`: `emu_scenario`.
 | T1 | `scenario::tests::t1_*` against `crates/ue2emu/src/scenario/c64re-golden.json` (`scripts/scenario-golden.mjs` on C64RE e6849552: every `VOCABULARY` sample wrapped as C64RE's smoke-814 does, plus 26 refusals and forms) | 64 cases equal; the 4 D1 samples are parse errors that say they are C64RE's |
 | T2 | `scenario::tests::t2_*` | 1000 one-frame waits end within 4 cycles of start + 1000 × 19656 (PAL) and × 17095 (NTSC); holds and typing at their exact cycles |
 | T3 | `scenario::tests::t3_*` | checks decided after the steps above them; verdicts and exit codes as `feature-run.ts` |
-| T4 | `scripts/smoke-scenario.sh` on C64U 1.2.1 | 3 PASS (READY., a typed line, POKE and a memory check also over 20 frames, the console; a PRG by REST, a PC stop, a capture; the menu button and `the menu shows`), one unchecked line; a failed check exits 1; `--sweep 2` passes; the rocker without `--trx-io` exits 2; a bad line exits 2 and runs nothing |
+| T4 | `scripts/smoke-scenario.sh` on Gideon's 3.16 (U64-II, an erased flash, which starts in NTSC), in `scripts/gate.sh` | 3 PASS (READY., a typed line, POKE and a memory check also over 20 frames, the console; a PRG by REST under `# model: c64-pal`, a PC stop, a capture; the menu button and `the menu shows`, then a switch to PAL), one unchecked line; a failed check exits 1; `--sweep 2` passes; the rocker without `--trx-io` exits 2; a bad line exits 2 and runs nothing |
 | T5 | `run/pfu/pfu-fight.feature` headless at `--speed max` (by the builder) | PASS: 4 checked, 1 unchecked, 17 captures, 119 s wall, flash file unchanged. With the window and sound at real time, watched by Alex (2027-01-01): PASS, exit 0 |
 | T6 | `scenario::tests::t6_*` | C64RE's offsets for 6 seeds × 2 frame lengths (from `dist/reel/input-offset.js`); presses and releases at their cycles and listed |
 | T7 | `scripts/mcp-smoke.py` | `emu_scenario` PASS, exit code 0 |

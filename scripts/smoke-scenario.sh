@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# S50 T4: `ue2emu scenario` against Commodore's C64U 1.2.1 firmware (docs/specs/S50-feature-scenarios.md,
+# S50 T4: `ue2emu scenario` against Gideon's 3.16 firmware on a U64-II (docs/specs/S50-feature-scenarios.md,
 # docs/status/scenarios.md).
 #
 #   scripts/smoke-scenario.sh
@@ -12,18 +12,18 @@
 #                                 the rocker without --trx-io -> ERROR, exit 2
 #   a feature with a bad line     -> exit 2, PARSE, nothing runs
 #
-# Firmware: $UE2_C64U_FIRMWARE (default ~/Downloads/c64u_v1.2.1/update_1.2.1.ue2), roms from $UE2_FIRMWARE (default
-# firmware/1541ultimate under the repo root). Everything lives in a new scratch directory under run/ (UE2_SMOKE_DIR
+# Firmware: $UE2_SCENARIO_FIRMWARE (default ~/Downloads/ultimate_3.16/update_v3.16-6-ga7c16e895.ue2, Gideon's 3.16
+# release), roms from $UE2_FIRMWARE (default firmware/1541ultimate under the repo root). Part of scripts/gate.sh. Everything lives in a new scratch directory under run/ (UE2_SMOKE_DIR
 # sets another parent), removed after a pass, kept after a failure. UE2_SMOKE_NO_BUILD=1 skips cargo build.
 
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 fw=${UE2_FIRMWARE:-$repo/firmware/1541ultimate}
-ue2=${UE2_C64U_FIRMWARE:-$HOME/Downloads/c64u_v1.2.1/update_1.2.1.ue2}
+ue2=${UE2_SCENARIO_FIRMWARE:-$HOME/Downloads/ultimate_3.16/update_v3.16-6-ga7c16e895.ue2}
 roms=$fw/roms
 if [[ ! -f $ue2 || ! -f $roms/chars.bin ]]; then
-    echo "need $ue2 (set UE2_C64U_FIRMWARE) and $roms (set UE2_FIRMWARE)" >&2
+    echo "need $ue2 (set UE2_SCENARIO_FIRMWARE) and $roms (set UE2_FIRMWARE)" >&2
     exit 2
 fi
 if [[ ${UE2_SMOKE_NO_BUILD:-} != 1 ]]; then
@@ -49,7 +49,7 @@ fail() {
 }
 
 scenario() {
-    "$bin" scenario --headless --board c64u --firmware "$ue2" --roms "$roms" --c64-roms --speed max "$@"
+    "$bin" scenario --headless --firmware "$ue2" --roms "$roms" --c64-roms --speed max "$@"
 }
 
 # expect_json FILE PYTHON-EXPRESSION...: each expression, over the parsed `--json` answer `d`, must be true.
@@ -76,7 +76,7 @@ expect_json main.json \
     '[u["text"] for u in d["results"][0]["unchecked"]] == ["the keyboard feels fine"]' \
     'len(d["results"][0]["checks"]) == 5 and all(c["pass"] for r in d["results"] for c in r["checks"])' \
     'd["results"][1]["checks"][0]["actual"] == "PC $0815"' \
-    'all(r["model"] == "c64-pal" for r in d["results"])'
+    '[r["model"] for r in d["results"]] == ["c64-ntsc", "c64-pal", "c64-pal"]'
 for png in "captures/a PRG through the firmware_s REST API/running.png" "captures/the Ultimate_s menu/menu closed.png"; do
     [[ $(head -c 8 "$png" | xxd -p) == 89504e470d0a1a0a ]] || fail "$png is not a PNG"
 done

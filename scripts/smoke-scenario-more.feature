@@ -8,6 +8,7 @@ Scenario: a check that fails
   Then $C000 is $99
 
 Scenario: a swept key
+  # model: c64-pal
   Given a bare machine
   When I wait until the screen shows "READY." within 600 frames
   And I hold the key "A" for 2 frames
@@ -18,4 +19,4 @@ Scenario: the rocker without the TRX block
   Given a bare machine
   When I wait 10 frames
   And I use the rocker "down"
-  Then the menu shows "DISK FILE BROWSER"
+  Then the menu shows "Flash Disk"

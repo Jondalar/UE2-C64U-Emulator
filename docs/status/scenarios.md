@@ -149,6 +149,6 @@ anchor`, `variant … assembles|loads`, `the baseline fails|passes`, `equals the
 |---|---|---|
 | The notation (T1) | `cargo test -p ue2emu scenario::tests::t1` against `scripts/scenario-golden.mjs`'s output of C64RE e6849552 | 64 cases equal; the 4 D1 samples refused as C64RE's |
 | Cycle timing (T2), checks and verdicts (T3), input placement (T6) | `scenario::tests` against a fake machine | pass |
-| A feature on the C64U 1.2.1 firmware (T4) | `scripts/smoke-scenario.sh` | 3 PASS, 1 unchecked line, 2 captures; a failed check exits 1; a sweep of 2 passes; the rocker without `--trx-io` exits 2; a bad line exits 2 and runs nothing |
+| A feature on Gideon's 3.16 firmware (T4) | `scripts/smoke-scenario.sh`, part of `scripts/gate.sh` | 3 PASS, 1 unchecked line, 2 captures; `# model:` and the switch each turn the erased flash's NTSC into PAL; a failed check exits 1; a sweep of 2 passes; the rocker without `--trx-io` exits 2; a bad line exits 2 and runs nothing |
 | `emu_scenario` (T7) | `scripts/mcp-smoke.py` | PASS, exit code 0 |
 | PETSCII Fighter Ultimate (T5) | `run/pfu/pfu-fight.feature`, headless, `--speed max`; and with the window and sound at real time | PASS: 4 checked, 1 unchecked, 17 captures, 119 s wall, the flash file unchanged; the windowed run PASS, watched by Alex (2027-01-01) |

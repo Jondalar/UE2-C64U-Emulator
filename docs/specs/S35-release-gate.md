@@ -17,10 +17,11 @@ failure:
    PRG from SD, the freeze UI, the SID tone, 27 test cartridges with the Action Replay frozen, drive A with a SAVE
    written back into the D64, the 1581 at A and B, Software IEC, a USB stick with the USB keyboard.
 4. `scripts/smoke-usb-dir.sh`: a host directory as a USB stick, written both ways.
+4a. `scripts/smoke-scenario.sh`: S50's feature scenarios on Gideon's 3.16 release (`$UE2_SCENARIO_FIRMWARE`).
 5. `scripts/run-e2e.sh smoke` with `E2E_REST_SHIM=1`: the upstream suite's smoke profile, 12 of 12.
 6. The tests of §3, inside `smoke-c64-all.sh`.
 
-It needs the firmware build (`$UE2_FIRMWARE`), a macOS login session for the SD images, and the ports the smokes use
+It needs the firmware build (`$UE2_FIRMWARE`), the 3.16 release for 4a, a macOS login session for the SD images, and the ports the smokes use
 (6400, 8080, 18021-18080). It prints one PASS line per part and the wall time.
 
 ## 2. Not in the gate
