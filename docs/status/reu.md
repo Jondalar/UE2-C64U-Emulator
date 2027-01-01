@@ -39,6 +39,13 @@ implements it over guest DDR.
 
   Before UE2 0.3.5 the toggle built a new REU with reset registers, and such a program reported "REU too small" or
   "REU not detected".
+- **Decode.** The registers answer at `$DF00-$DF1F` only, reads drive the bus at `$DF00-$DF17`, as Gideon's
+  `reu.vhd` decodes them; `$DF20-$DFFF` belongs to the sampler (`docs/status/sampler.md`). TRX64 does that on its u64
+  profile, which the bridge sets, since v0.14.14 (UE2 0.8.4). Before, TRX64's REU mirrored its registers up to
+  `$DFFF` like a 17xx, and every write to the sampler window landed in the REU as well, whether the window was open
+  or not. PETSCII Fighter Ultimate 1.0 drives seven sampler voices there: its `$DF2A` write fixed both REU addresses,
+  the arena's REU fetches never filled the buffer (a field of `@`), and a later fetch became a constant-byte fill over
+  zero page, the stack and the vectors, ending in a JAM.
 - **The store is the lease, doubled.** TRX64 *holds* the store for the life of the device, while `C64Port` only
   *lends* guest DDR for the duration of one access (`C64Backend::lend_ddr`). A borrow cannot be held, so `ReuRam` is a
   second shared pointer cell of the same shape as `CartLogic::set_ddr`'s, updated on the very same lend. Every path
@@ -155,7 +162,7 @@ The two findings themselves, both confirmed while building this:
 
 ## Build note
 
-The two changes above need TRX64 0.7.1 or later; the pin (tag `v0.14.13` in `crates/c64-bridge/Cargo.toml`) has them.
+The two changes above need TRX64 0.7.1 or later; the pin (tag `v0.14.14` in `crates/c64-bridge/Cargo.toml`) has them.
 
 Building against a local TRX64 checkout instead (for TRX64 work) is the usual `.cargo/config.toml` route described in
 `docs/status/install.md`, "TRX64 dependency". One trap worth repeating: when the local crate's version differs from
