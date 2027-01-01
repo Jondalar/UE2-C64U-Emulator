@@ -4,8 +4,9 @@
 #
 #   scripts/gate.sh
 #
-# Needs the firmware build ($UE2_FIRMWARE, default firmware/1541ultimate), a macOS login session for the SD images,
-# and the ports the smokes use (6400, 8080, 18021-18080).
+# Needs the firmware build ($UE2_FIRMWARE, default firmware/1541ultimate), Gideon's 3.16 release for the scenarios
+# ($UE2_SCENARIO_FIRMWARE, see scripts/smoke-scenario.sh), a macOS login session for the SD images, and the ports the
+# smokes use (6400, 8080, 18021-18080).
 
 set -euo pipefail
 
@@ -28,6 +29,7 @@ part "workspace tests" cargo test --workspace --all-features -q
 part "firmware smokes" scripts/smoke-all.sh
 part "C64 smokes" scripts/smoke-c64-all.sh
 part "usb-dir" scripts/smoke-usb-dir.sh
+part "scenarios" scripts/smoke-scenario.sh
 part "upstream e2e smoke" env E2E_REST_SHIM=1 scripts/run-e2e.sh smoke
 
 echo "GATE PASSED ($((SECONDS - start)) s)"

@@ -32,7 +32,8 @@ Typical session: emu_start (boots and waits for the console line \
 (navigate) -> emu_expect (assert text on screen or console) -> emu_screenshot -> emu_rest (needs net=true) -> \
 emu_stop. Durations named hold_ms/settle_ms/ms are EMULATED milliseconds; timeout_ms/timeout_s are wall clock. \
 Instances keep running between calls until emu_stop; the server stops all of them when it exits. \
-The emulator has no C64 video yet: the screen tools see the Ultimate overlay (menu) only. \
+emu_screen sees the Ultimate overlay (menu); the C64's own text screen is emu_control `c64screen`. \
+emu_scenario runs a Gherkin .feature file (C64RE's notation) on emulators of its own and returns the verdicts. \
 A physical cartridge: emu_start {cart_slot: {path, mode}} puts a .crt into the expansion port; emu_cart_info shows it, \
 emu_cart_save writes it (flash and EEPROM included) to a CRT file.";
 
@@ -99,6 +100,50 @@ pub struct StartParams {
 pub enum C64Roms {
     Enabled(bool),
     Dir(String),
+}
+
+/// `emu_scenario` (S50): a feature run on machines of its own, as `ue2emu scenario` does it.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ScenarioParams {
+    /// The .feature file, or a directory searched for them: C64RE's Gherkin notation plus the Ultimate's steps
+    /// (`I press the menu button`, `I use the rocker "up"`, `the menu shows "T"`, `the console shows "T"`;
+    /// docs/status/scenarios.md). Media named in it resolve beside the file, then against the server's directory.
+    pub feature: String,
+    /// Only the scenarios whose name contains this text (case ignored).
+    pub scenario: Option<String>,
+    /// Every input step presses this many C64 cycles past where it would (C64RE `input_offset_cycles`).
+    pub input_offset_cycles: Option<u64>,
+    /// Every input step presses at an offset in the frame drawn from this seed (C64RE `jitter_seed`); replay a
+    /// failing run with the same seed.
+    pub jitter_seed: Option<i64>,
+    /// Run each scenario this many times (2-64), the inputs at offset i × frame / count; the first failing offset
+    /// comes back for `input_offset_cycles`.
+    pub sweep: Option<u64>,
+    /// Where `I capture "label"` writes <captures>/<scenario>/<label>.png. Default: captures/ beside the feature.
+    pub captures: Option<String>,
+    /// As emu_start. Every scenario gets a fresh machine on its own copy of the flash: a path (or "persist") is
+    /// read, never written; "fresh" (default) and "none" start each scenario on an erased flash.
+    pub flash: Option<String>,
+    /// As emu_start.
+    pub firmware: Option<String>,
+    /// As emu_start.
+    pub roms: Option<String>,
+    /// As emu_start; a fresh flash needs it (true) for the C64 to reach BASIC READY.
+    pub c64_roms: Option<C64Roms>,
+    /// As emu_start.
+    pub sd: Option<String>,
+    /// As emu_start: the REU image for the firmware's "REU Preload" lives on such a stick.
+    pub usb_dirs: Option<Vec<String>>,
+    /// As emu_start.
+    pub cart_slot: Option<CartSlotParams>,
+    /// As emu_start: "max" (default) or "realtime".
+    pub speed: Option<String>,
+    /// As emu_start, e.g. ["--board", "c64u"], ["--settings", "game.cfg"], ["--audio-wav", "out.wav"]. The run is
+    /// silent: ["--audio", "on"] plays the SID through the host's speakers. The scenario switches on `--net user`
+    /// with a forward of its own for the REST API that puts the media in.
+    pub extra_args: Option<Vec<String>>,
+    /// Wall-clock limit for the whole run, ms. Default 1800000.
+    pub timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -601,6 +646,19 @@ of the case LED strip; null while U64_LEDSTRIP_EN is 0), now_ms (emulated time o
     async fn emu_leds(&self, Parameters(p): Parameters<LedsParams>) -> ToolResult {
         finish(self.leds(p).await)
     }
+
+    #[tool(description = "Run a Gherkin .feature file (C64RE's notation: Given a bare machine / Given the medium \
+\"x.prg\"; When I type \"RUN{RETURN}\", I hold joystick 2 fire for 3 frames, I wait until the screen shows \"READY.\" \
+within 600 frames, I capture \"label\"; Then $D020 is $0E, the screen shows \"T\", the CPU is at $0810 — plus the \
+Ultimate's `I press the menu button`, `I use the rocker \"up\"`, `the menu shows \"T\"`, `the console shows \"T\"`). \
+Every scenario runs on a fresh emulator of its own, timed in C64 cycles; media go in through the firmware's REST API. \
+Returns {parseErrors, results, exitCode}: per scenario PASS / FAIL / UNCHECKED (no Then could be decided) / ERROR \
+with its reason, per check pass, the value found and the cycle; exitCode 0 all passed, 1 a failure, 2 a parse error \
+or every run errored. Machine options as emu_start; input_offset_cycles / jitter_seed / sweep move the inputs inside \
+the frame. Reference: docs/status/scenarios.md.")]
+    async fn emu_scenario(&self, Parameters(p): Parameters<ScenarioParams>) -> ToolResult {
+        finish(self.scenario(p).await)
+    }
 }
 
 #[tool_handler]
@@ -692,6 +750,19 @@ fn cart_slot_arg(p: &CartSlotParams) -> Result<String> {
 
 impl Emu {
     async fn start(&self, p: StartParams) -> Result<CallToolResult> {
+        let launch = self.launch_of(&p)?;
+        let (id, run_dir) = self.reserve_id().await?;
+        let result = self.start_reserved(&id, run_dir, launch, &p).await;
+        if result.is_err() {
+            // Nothing was registered: give the id back to other servers.
+            instance::release(&self.state.cfg.run_base, &id, self.state.cfg.server_pid);
+        }
+        self.state.reserved.lock().unwrap().remove(&id);
+        result
+    }
+
+    /// The machine emu_start's parameters describe, checked; the flash is chosen by the caller.
+    fn launch_of(&self, p: &StartParams) -> Result<Launch> {
         let cfg = &self.state.cfg;
         if !cfg.emulator.is_file() {
             bail!(
@@ -746,7 +817,7 @@ impl Emu {
         }
         let usb_dirs = p.usb_dirs.iter().flatten().map(|spec| usb_dir_arg(spec)).collect::<Result<Vec<_>>>()?;
         let cart_slot = p.cart_slot.as_ref().map(cart_slot_arg).transpose()?;
-        let launch = Launch {
+        Ok(Launch {
             emulator: cfg.emulator.clone(),
             firmware,
             roms,
@@ -760,15 +831,96 @@ impl Emu {
             realtime,
             extra_args,
             server_pid: cfg.server_pid,
-        };
-        let (id, run_dir) = self.reserve_id().await?;
-        let result = self.start_reserved(&id, run_dir, launch, &p).await;
-        if result.is_err() {
-            // Nothing was registered: give the id back to other servers.
-            instance::release(&self.state.cfg.run_base, &id, self.state.cfg.server_pid);
+        })
+    }
+
+    /// `emu_scenario`: `ue2emu scenario --json` as a child, its answer as the result.
+    async fn scenario(&self, p: ScenarioParams) -> Result<CallToolResult> {
+        let cfg = &self.state.cfg;
+        let feature = config::resolve(&p.feature);
+        if !feature.exists() {
+            bail!("feature: {} not found", feature.display());
         }
-        self.state.reserved.lock().unwrap().remove(&id);
-        result
+        let machine = StartParams {
+            firmware: p.firmware.clone(),
+            roms: p.roms.clone(),
+            flash: None,
+            c64_roms: p.c64_roms,
+            sd: p.sd.clone(),
+            usb_dirs: p.usb_dirs.clone(),
+            cart_slot: p.cart_slot,
+            net: None,
+            speed: p.speed.clone(),
+            extra_args: p.extra_args.clone(),
+            wait_for_boot: None,
+            boot_marker: None,
+            boot_timeout_ms: None,
+        };
+        let launch = self.launch_of(&machine)?;
+        let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
+        let mut argv: Vec<String> = vec![
+            "scenario".into(),
+            path(&feature),
+            "--json".into(),
+            // Without it a scenario opens a window with the speakers on, as `run` does (S50 §3).
+            "--headless".into(),
+            "--speed".into(),
+            if launch.realtime { "realtime" } else { "max" }.into(),
+            "--firmware".into(),
+            path(&launch.firmware),
+            "--roms".into(),
+            path(&launch.roms),
+        ];
+        match p.flash.as_deref().unwrap_or("fresh") {
+            "fresh" | "none" => {}
+            "persist" => argv.extend(["--flash".into(), path(&cfg.run_base.join("persist-flash.bin"))]),
+            file => argv.extend(["--flash".into(), path(&config::resolve(file))]),
+        }
+        if let Some(dir) = &launch.c64_roms {
+            argv.extend(["--c64-roms".into(), path(dir)]);
+        }
+        if let Some(sd) = &launch.sd {
+            argv.extend(["--sd".into(), path(sd)]);
+        }
+        for spec in &launch.usb_dirs {
+            argv.extend(["--usb-dir".into(), spec.clone()]);
+        }
+        if let Some(spec) = &launch.cart_slot {
+            argv.extend(["--cart-slot".into(), spec.clone()]);
+        }
+        argv.extend(launch.extra_args.iter().cloned());
+        if let Some(name) = &p.scenario {
+            argv.extend(["--scenario".into(), name.clone()]);
+        }
+        if let Some(n) = p.input_offset_cycles {
+            argv.extend(["--input-offset".into(), n.to_string()]);
+        }
+        if let Some(seed) = p.jitter_seed {
+            argv.push(format!("--jitter-seed={seed}"));
+        }
+        if let Some(k) = p.sweep {
+            argv.extend(["--sweep".into(), k.to_string()]);
+        }
+        if let Some(dir) = &p.captures {
+            argv.extend(["--captures".into(), path(&config::resolve(dir))]);
+        }
+        let mut cmd = tokio::process::Command::new(&launch.emulator);
+        cmd.args(&argv).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        let timeout = Duration::from_millis(p.timeout_ms.unwrap_or(1_800_000));
+        let out = tokio::time::timeout(timeout, cmd.output())
+            .await
+            .map_err(|_| anyhow!("the feature run did not finish within {} s (timeout_ms)", timeout.as_secs()))?
+            .with_context(|| format!("start {}", launch.emulator.display()))?;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let tail: Vec<&str> = stderr.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect();
+        match serde_json::from_slice::<Value>(&out.stdout) {
+            Ok(answer) => ok(vec![text(pretty(&answer))]),
+            Err(_) => bail!(
+                "ue2emu scenario exited with {} and no JSON answer; its stderr ends:\n{}",
+                out.status,
+                tail.join("\n")
+            ),
+        }
     }
 
     async fn reserve_id(&self) -> Result<(String, PathBuf)> {

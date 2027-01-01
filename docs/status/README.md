@@ -43,6 +43,9 @@ What works, by milestone. Details are in the linked files.
   apps' mode requests (to the host's mode request or a large core's own copy, `mode_req`), `--screen` or `--edid` for
   the monitor the host app reads. `run --firmware X.txu` runs the host app of an update package (S46). The host's
   random generator feeds the registry's TLS, so F5 Download lists the registry; its ESP32 boot control is a stub (S49).
+- **Scenarios** (`docs/status/scenarios.md`, S50): `ue2emu scenario` and MCP `emu_scenario` run C64RE's Gherkin
+  feature files with the Ultimate's steps on fresh machines, timed in C64 cycles, with verdicts. Checked on C64U 1.2.1
+  (`scripts/smoke-scenario.sh`) and with a two-minute PETSCII Fighter run; the run by hand with Alex is open.
 - **Debugging** (`docs/status/gdb.md`): GDB on the firmware's RISC-V (`--gdb`) with symbols, software
   breakpoints and the FreeRTOS task list; the C64 side is served by the VICE binary monitor port
   (`docs/status/monitor.md`).

@@ -962,6 +962,21 @@ impl Machine {
         snap
     }
 
+    /// S50: bring the attached C64 up to the machine's clock now, as its next tick would. The C64 is otherwise advanced
+    /// every millisecond and at the firmware's accesses to it (`devices::c64::C64Port`), so a scenario that stands the
+    /// machine on a C64 cycle syncs it here first. Nothing happens without a C64 port.
+    pub fn sync_c64(&mut self) {
+        let now = self.bus.now;
+        let bus = &mut self.bus;
+        let Some(port) = bus.io.devices.iter_mut().find(|d| d.as_any().is::<C64Port>()) else { return };
+        let mut ctx =
+            crate::io::IoCtx { stall: 0, now, pc: 0, ram: &mut bus.ram, irq: &mut bus.irq, console: &mut bus.console };
+        port.tick(&mut ctx);
+        // A device may write DDR through `IoCtx::ram` (S19 §3).
+        bus.idle_dirty = true;
+        self.next_deadline = self.bus.next_deadline();
+    }
+
     /// The attached C64's VIC frame counter, or 0 when there is no C64 or its backend does not count frames.
     pub fn frame_counter(&self) -> u64 {
         self.bus.io.get::<C64Port>().map_or(0, C64Port::frame_counter)

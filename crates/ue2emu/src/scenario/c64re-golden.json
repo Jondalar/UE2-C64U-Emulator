@@ -1,0 +1,2579 @@
+{
+ "c64re": "e6849552",
+ "cases": [
+  {
+   "name": "vocabulary header: # targets: <finding/id>, <payload/name>",
+   "sample": "# targets: finding/f-2091",
+   "src": "# targets: finding/f-2091\nScenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [
+      "finding/f-2091"
+     ],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 2
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary header: # mask: <field>, <field>",
+   "sample": "# mask: cycles, raster",
+   "src": "# mask: cycles, raster\nScenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [
+      "cycles",
+      "raster"
+     ],
+     "line": 2
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary header: # model: <c64-pal | c64-ntsc | …>",
+   "sample": "# model: c64-pal",
+   "src": "# model: c64-pal\nScenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 2,
+     "model": "c64-pal"
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary header: # by: human | llm",
+   "sample": "# by: human",
+   "src": "# by: human\nScenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 2
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary header: Scenario: <name>",
+   "sample": "Scenario: boot to the menu",
+   "src": "Scenario: boot to the menu\n  Given a bare machine\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "boot to the menu",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary given: Given the disk \"<path>\"",
+   "sample": "Given the disk \"game.d64\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And the disk \"game.d64\"\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "the disk \"game.d64\"",
+       "line": 3,
+       "afterSteps": 0
+      },
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary given: Given the snapshot \"<path.c64re>\"",
+   "sample": "Given the snapshot \"rec-0001.c64re\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And the snapshot \"rec-0001.c64re\"\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "the snapshot \"rec-0001.c64re\"",
+       "line": 3,
+       "afterSteps": 0
+      },
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary given: Given the mark \"<name>\"",
+   "sample": "Given the mark \"before-death\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And the mark \"before-death\"\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "the mark \"before-death\"",
+       "line": 3,
+       "afterSteps": 0
+      },
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary given: And variant \"<name>\" assembles \"<path>\" at [roml|romh bank <n> ]$<addr>",
+   "sample": "And variant \"fix1\" assembles \"fixes/fix1.tas\" at roml bank 3 $9100",
+   "src": "Scenario: s\n  Given a bare machine\n  And variant \"fix1\" assembles \"fixes/fix1.tas\" at roml bank 3 $9100\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary given: Given a bare machine",
+   "sample": "Given a bare machine",
+   "src": "Scenario: s\n  Given a bare machine\n  And a bare machine\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "a bare machine",
+       "line": 3,
+       "afterSteps": 0
+      },
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary given: Given the region \"<name>\" covers <col>,<row> to <col>,<row>",
+   "sample": "Given the region \"score\" covers 30,1 to 37,1",
+   "src": "Scenario: s\n  Given a bare machine\n  And the region \"score\" covers 30,1 to 37,1\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [
+      {
+       "name": "score",
+       "rect": {
+        "col": 30,
+        "row": 1,
+        "cols": 8,
+        "rows": 1
+       },
+       "text": "And the region \"score\" covers 30,1 to 37,1"
+      }
+     ],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary given: Given the region \"<name>\"",
+   "sample": "Given the region \"lives\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And the region \"lives\"\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [
+      {
+       "name": "lives",
+       "text": "And the region \"lives\""
+      }
+     ],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: When I wait <n> frames",
+   "sample": "When I wait 170 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 170 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 170,
+       "unit": "frames",
+       "text": "I wait 170 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I type \"<text>\"",
+   "sample": "And I type \"LOAD{QUOTE}*{QUOTE},8,1{RETURN}\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And I type \"LOAD{QUOTE}*{QUOTE},8,1{RETURN}\"\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "type",
+       "keys": "LOAD\"*\",8,1\r",
+       "text": "I type \"LOAD{QUOTE}*{QUOTE},8,1{RETURN}\""
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I hold the key \"<KEY>\" for <n> frames",
+   "sample": "And I hold the key \"SPACE\" for 3 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  And I hold the key \"SPACE\" for 3 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "key",
+       "keys": [
+        "SPACE"
+       ],
+       "frames": 3,
+       "text": "I hold the key \"SPACE\" for 3 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I hold joystick <1|2> <directions> for <n> frames",
+   "sample": "And I hold joystick 2 down and fire for 3 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  And I hold joystick 2 down and fire for 3 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "joystick",
+       "port": 2,
+       "directions": [
+        "down",
+        "fire"
+       ],
+       "frames": 3,
+       "text": "I hold joystick 2 down and fire for 3 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I start holding joystick <1|2> <directions>",
+   "sample": "And I start holding joystick 2 right\n  And I wait 10 frames\n  And I release joystick 2",
+   "src": "Scenario: s\n  Given a bare machine\n  And I start holding joystick 2 right\n  And I wait 10 frames\n  And I release joystick 2\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "joystickDown",
+       "port": 2,
+       "directions": [
+        "right"
+       ],
+       "text": "I start holding joystick 2 right"
+      },
+      {
+       "kind": "wait",
+       "count": 10,
+       "unit": "frames",
+       "text": "I wait 10 frames"
+      },
+      {
+       "kind": "joystickUp",
+       "port": 2,
+       "text": "I release joystick 2"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 6,
+       "afterSteps": 3
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I release joystick <1|2>",
+   "sample": "And I start holding joystick 2 fire\n  And I release joystick 2",
+   "src": "Scenario: s\n  Given a bare machine\n  And I start holding joystick 2 fire\n  And I release joystick 2\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "joystickDown",
+       "port": 2,
+       "directions": [
+        "fire"
+       ],
+       "text": "I start holding joystick 2 fire"
+      },
+      {
+       "kind": "joystickUp",
+       "port": 2,
+       "text": "I release joystick 2"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 2
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I start holding the key \"<KEY>\"",
+   "sample": "And I start holding the key \"SPACE\"\n  And I wait 10 frames\n  And I release the key \"SPACE\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And I start holding the key \"SPACE\"\n  And I wait 10 frames\n  And I release the key \"SPACE\"\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "keyDown",
+       "keys": [
+        "SPACE"
+       ],
+       "text": "I start holding the key \"SPACE\""
+      },
+      {
+       "kind": "wait",
+       "count": 10,
+       "unit": "frames",
+       "text": "I wait 10 frames"
+      },
+      {
+       "kind": "keyUp",
+       "keys": [
+        "SPACE"
+       ],
+       "text": "I release the key \"SPACE\""
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 6,
+       "afterSteps": 3
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I release the key \"<KEY>\"",
+   "sample": "And I start holding the key \"L_SHIFT\"\n  And I release the key \"L_SHIFT\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And I start holding the key \"L_SHIFT\"\n  And I release the key \"L_SHIFT\"\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "keyDown",
+       "keys": [
+        "L_SHIFT"
+       ],
+       "text": "I start holding the key \"L_SHIFT\""
+      },
+      {
+       "kind": "keyUp",
+       "keys": [
+        "L_SHIFT"
+       ],
+       "text": "I release the key \"L_SHIFT\""
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 2
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I wait until <predicate> within <n> frames",
+   "sample": "And I wait until the drive is idle within 9000 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  And I wait until the drive is idle within 9000 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "driveIdle"
+       },
+       "timeoutFrames": 9000,
+       "text": "I wait until the drive is idle within 9000 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I capture \"<label>\"",
+   "sample": "And I capture \"title\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And I capture \"title\"\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "capture",
+       "label": "title",
+       "text": "I capture \"title\""
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I set the anchor \"<name>\"",
+   "sample": "And I set the anchor \"before_lift\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And I set the anchor \"before_lift\"\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "anchor",
+       "name": "before_lift",
+       "text": "I set the anchor \"before_lift\""
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I insert the disk \"<path>\"",
+   "sample": "And I insert the disk \"side2.d64\"",
+   "src": "Scenario: s\n  Given a bare machine\n  And I insert the disk \"side2.d64\"\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "insert",
+       "path": "side2.d64",
+       "text": "I insert the disk \"side2.d64\""
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And the machine switches to <c64-ntsc | c64-pal | …>",
+   "sample": "And the machine switches to c64-ntsc",
+   "src": "Scenario: s\n  Given a bare machine\n  And the machine switches to c64-ntsc\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "model",
+       "model": "c64-ntsc",
+       "text": "the machine switches to c64-ntsc"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary step: And I read the series \"<$addr[:len][@lens]>\", … every <frame | n frames> for <n> frames [at raster line <l>]",
+   "sample": "And I read the series \"$D01C:1@io\", \"$D029@io\" every frame for 600 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  And I read the series \"$D01C:1@io\", \"$D029@io\" every frame for 600 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "series",
+       "reads": [
+        {
+         "addr": 53276,
+         "len": 1,
+         "lens": "io",
+         "label": "$D01C:1@io"
+        },
+        {
+         "addr": 53289,
+         "len": 1,
+         "lens": "io",
+         "label": "$D029@io"
+        }
+       ],
+       "everyFrames": 1,
+       "frames": 600,
+       "text": "I read the series \"$D01C:1@io\", \"$D029@io\" every frame for 600 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary predicate: the drive is idle",
+   "sample": "When I wait until the drive is idle within 9000 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait until the drive is idle within 9000 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "driveIdle"
+       },
+       "timeoutFrames": 9000,
+       "text": "I wait until the drive is idle within 9000 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary predicate: the screen is still for <n> frames",
+   "sample": "When I wait until the screen is still for 25 frames within 1200 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait until the screen is still for 25 frames within 1200 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "screenStill",
+        "frames": 25
+       },
+       "timeoutFrames": 1200,
+       "text": "I wait until the screen is still for 25 frames within 1200 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary predicate: the CPU reaches $<addr>",
+   "sample": "When I wait until the CPU reaches $0810 within 1200 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait until the CPU reaches $0810 within 1200 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "pc",
+        "address": 2064
+       },
+       "timeoutFrames": 1200,
+       "text": "I wait until the CPU reaches $0810 within 1200 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary predicate: the screen shows \"<text>\"",
+   "sample": "When I wait until the screen shows \"PRESS FIRE\" within 1200 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait until the screen shows \"PRESS FIRE\" within 1200 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "screenShows",
+        "needle": "PRESS FIRE"
+       },
+       "timeoutFrames": 1200,
+       "text": "I wait until the screen shows \"PRESS FIRE\" within 1200 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary predicate: \"<region>\" shows \"<text>\"",
+   "sample": "When I wait until \"score\" shows \"000000\" within 1200 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait until \"score\" shows \"000000\" within 1200 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "regionShows",
+        "region": "score",
+        "needle": "000000"
+       },
+       "timeoutFrames": 1200,
+       "text": "I wait until \"score\" shows \"000000\" within 1200 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary predicate: \"<region>\" changes",
+   "sample": "When I wait until \"score\" changes within 1200 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait until \"score\" changes within 1200 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "regionChanges",
+        "region": "score"
+       },
+       "timeoutFrames": 1200,
+       "text": "I wait until \"score\" changes within 1200 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary predicate: $<addr> is $<byte>",
+   "sample": "When I wait until $d011 is $1b within 1200 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait until $d011 is $1b within 1200 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "memoryIs",
+        "address": 53265,
+        "value": 27
+       },
+       "timeoutFrames": 1200,
+       "text": "I wait until $d011 is $1b within 1200 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary criterion: Then \"<region>\" equals the accepted baseline",
+   "sample": "Then \"score\" equals the accepted baseline",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then \"score\" equals the accepted baseline\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "\"score\" equals the accepted baseline",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary criterion: Then \"<region>\" is unchanged",
+   "sample": "Then \"score\" is unchanged",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then \"score\" is unchanged\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "\"score\" is unchanged",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary criterion: Then the screen shows \"<text>\"",
+   "sample": "Then the screen shows \"READY.\"",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then the screen shows \"READY.\"\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "the screen shows \"READY.\"",
+       "line": 4,
+       "afterSteps": 1,
+       "check": {
+        "kind": "screenShows",
+        "needle": "READY."
+       }
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary criterion: Then $<addr>[@lens] is $<byte> throughout the next <n> frames [at raster line <l>]",
+   "sample": "Then $D01C@io is $04 throughout the next 600 frames",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then $D01C@io is $04 throughout the next 600 frames\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "$D01C@io is $04 throughout the next 600 frames",
+       "line": 4,
+       "afterSteps": 1,
+       "check": {
+        "kind": "memory",
+        "address": 53276,
+        "lens": "io",
+        "op": "is",
+        "values": [
+         4
+        ],
+        "window": {
+         "frames": 600
+        }
+       }
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "vocabulary criterion: Then <what a human sees>",
+   "sample": "Then the intro plays",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then the intro plays\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "the intro plays",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "Background",
+   "src": "Feature: f\n  Background:\n    Given a bare machine\n  Scenario: s\n    Given a bare machine\n    When I wait 1 frames\n    Then $0400 is $01\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "$0400 is $01",
+       "line": 7,
+       "afterSteps": 1,
+       "check": {
+        "kind": "memory",
+        "address": 1024,
+        "lens": "cpu",
+        "op": "is",
+        "values": [
+         1
+        ]
+       }
+      }
+     ],
+     "mask": [],
+     "line": 4
+    }
+   ],
+   "issues": [
+    {
+     "line": 2,
+     "message": "\"Background:\" is outside any Scenario"
+    },
+    {
+     "line": 3,
+     "message": "\"Given a bare machine\" is outside any Scenario"
+    }
+   ]
+  },
+  {
+   "name": "Scenario Outline and Examples",
+   "src": "Scenario Outline: o\n  Given a bare machine\n  When I wait <n> frames\n  Then it works\n  Examples:\n    | n |\n    | 1 |\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 1,
+     "message": "\"Scenario Outline: o\" is outside any Scenario"
+    },
+    {
+     "line": 2,
+     "message": "\"Given a bare machine\" is outside any Scenario"
+    },
+    {
+     "line": 3,
+     "message": "\"When I wait <n> frames\" is outside any Scenario"
+    },
+    {
+     "line": 4,
+     "message": "\"Then it works\" is outside any Scenario"
+    },
+    {
+     "line": 5,
+     "message": "\"Examples:\" is outside any Scenario"
+    },
+    {
+     "line": 6,
+     "message": "\"| n |\" is outside any Scenario"
+    },
+    {
+     "line": 7,
+     "message": "\"| 1 |\" is outside any Scenario"
+    }
+   ]
+  },
+  {
+   "name": "a tag",
+   "src": "@smoke\nScenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 2
+    }
+   ],
+   "issues": [
+    {
+     "line": 1,
+     "message": "\"@smoke\" is outside any Scenario"
+    }
+   ]
+  },
+  {
+   "name": "But",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then it works\n  But $0400 is $01\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": [
+    {
+     "line": 5,
+     "message": "\"But $0400 is $01\" is not a Given/When/Then — this notation understands exactly those"
+    }
+   ]
+  },
+  {
+   "name": "a table",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n    | a | b |\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": [
+    {
+     "line": 4,
+     "message": "\"| a | b |\" is not a Given/When/Then — this notation understands exactly those"
+    }
+   ]
+  },
+  {
+   "name": "a docstring",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n    \"\"\"\n    text\n    \"\"\"\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 7,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": [
+    {
+     "line": 4,
+     "message": "\"\"\"\"\" is not a Given/When/Then — this notation understands exactly those"
+    },
+    {
+     "line": 5,
+     "message": "\"text\" is not a Given/When/Then — this notation understands exactly those"
+    },
+    {
+     "line": 6,
+     "message": "\"\"\"\"\" is not a Given/When/Then — this notation understands exactly those"
+    }
+   ]
+  },
+  {
+   "name": "a start never released",
+   "src": "Scenario: s\n  Given a bare machine\n  When I start holding the key \"SPACE\"\n  And I wait 2 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "keyDown",
+       "keys": [
+        "SPACE"
+       ],
+       "text": "I start holding the key \"SPACE\""
+      },
+      {
+       "kind": "wait",
+       "count": 2,
+       "unit": "frames",
+       "text": "I wait 2 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 2
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": [
+    {
+     "line": 3,
+     "message": "\"I start holding the key \"SPACE\"\": the key SPACE is held and never released — a press states its end: add `I release the key \"SPACE\"` where it is let go"
+    }
+   ]
+  },
+  {
+   "name": "a joystick never released",
+   "src": "Scenario: s\n  Given a bare machine\n  When I start holding joystick 2 fire\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "joystickDown",
+       "port": 2,
+       "directions": [
+        "fire"
+       ],
+       "text": "I start holding joystick 2 fire"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": [
+    {
+     "line": 3,
+     "message": "\"I start holding joystick 2 fire\": joystick 2 is held and never released — a press states its end: add `I release joystick 2` where it is let go"
+    }
+   ]
+  },
+  {
+   "name": "a release not held",
+   "src": "Scenario: s\n  Given a bare machine\n  When I release the key \"A\"\n  And I release joystick 1\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "keyUp",
+       "keys": [
+        "A"
+       ],
+       "text": "I release the key \"A\""
+      },
+      {
+       "kind": "joystickUp",
+       "port": 1,
+       "text": "I release joystick 1"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 5,
+       "afterSteps": 2
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": [
+    {
+     "line": 3,
+     "message": "\"I release the key \"A\"\": the key A is not held — no `I start holding the key \"A\"` comes before it"
+    },
+    {
+     "line": 4,
+     "message": "\"I release joystick 1\": joystick 1 is not held — no `I start holding joystick 1 …` comes before it"
+    }
+   ]
+  },
+  {
+   "name": "held twice",
+   "src": "Scenario: s\n  Given a bare machine\n  When I start holding the key \"A\"\n  And I start holding the key \"A\"\n  And I hold the key \"A\" for 2 frames\n  And I release the key \"A\"\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "keyDown",
+       "keys": [
+        "A"
+       ],
+       "text": "I start holding the key \"A\""
+      },
+      {
+       "kind": "keyDown",
+       "keys": [
+        "A"
+       ],
+       "text": "I start holding the key \"A\""
+      },
+      {
+       "kind": "key",
+       "keys": [
+        "A"
+       ],
+       "frames": 2,
+       "text": "I hold the key \"A\" for 2 frames"
+      },
+      {
+       "kind": "keyUp",
+       "keys": [
+        "A"
+       ],
+       "text": "I release the key \"A\""
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 7,
+       "afterSteps": 4
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": [
+    {
+     "line": 4,
+     "message": "\"I start holding the key \"A\"\": the key A is already held since `I start holding the key \"A\"` — release it first"
+    },
+    {
+     "line": 5,
+     "message": "\"I hold the key \"A\" for 2 frames\": the key A is already held since `I start holding the key \"A\"` — this would let it go before its release"
+    }
+   ]
+  },
+  {
+   "name": "a wait until without within",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait until the drive is idle\n  Then it works\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 3,
+     "message": "\"I wait until the drive is idle\": needs \"within N frames\" — a predicate that never fires must fail, not hang"
+    },
+    {
+     "line": 1,
+     "message": "scenario \"s\": no When — nothing to run"
+    }
+   ]
+  },
+  {
+   "name": "no Given",
+   "src": "Scenario: s\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 1,
+     "message": "scenario \"s\": no Given — every scenario starts from a mark, a medium, or a bare machine"
+    }
+   ]
+  },
+  {
+   "name": "no When",
+   "src": "Scenario: s\n  Given a bare machine\n  Then it works\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 1,
+     "message": "scenario \"s\": no When — nothing to run"
+    }
+   ]
+  },
+  {
+   "name": "no Then",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 1,
+     "message": "scenario \"s\": no Then — a scenario without a criterion cannot pass or fail"
+    }
+   ]
+  },
+  {
+   "name": "a When that is prose",
+   "src": "Scenario: s\n  Given a bare machine\n  When the game starts\n  Then it works\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 3,
+     "message": "\"When the game starts\" is not a branch run and not a driven step — see the step vocabulary (wait / type / hold … for N frames / start holding … and release … / wait until / capture / insert / the machine switches to)"
+    },
+    {
+     "line": 1,
+     "message": "scenario \"s\": no When — nothing to run"
+    }
+   ]
+  },
+  {
+   "name": "outside any Scenario",
+   "src": "Feature: f\n  A description line\nScenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 6,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 3
+    }
+   ],
+   "issues": [
+    {
+     "line": 2,
+     "message": "\"A description line\" is outside any Scenario"
+    }
+   ]
+  },
+  {
+   "name": "comments and quotes",
+   "src": "Scenario: s\n  Given a bare machine\n  When I type \"LOAD{QUOTE}#1{QUOTE}\"   # by: llm\n  And I type \"{CLEAR}{NOPE}a(b)\"\n  Then $0400 is $01 # trailing\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "type",
+       "keys": "LOAD\"#1\"",
+       "text": "I type \"LOAD{QUOTE}#1{QUOTE}\""
+      },
+      {
+       "kind": "type",
+       "keys": "{NOPE}a(b)",
+       "text": "I type \"{CLEAR}{NOPE}a(b)\""
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "$0400 is $01",
+       "line": 5,
+       "afterSteps": 2,
+       "check": {
+        "kind": "memory",
+        "address": 1024,
+        "lens": "cpu",
+        "op": "is",
+        "values": [
+         1
+        ]
+       }
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "checks",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1_000 cycles\n  Then $D020@io is not $0E\n  And $D020 is one of $01, 2, 0x03\n  And $0400 is $01 $02 $03\n  And the CPU is at $E5CD\n  And $D01C@io is $04 at every frame for 600 frames at raster line 250\n  And $D020 is one of $01, $02 throughout the next 10 frames\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1000,
+       "unit": "cycles",
+       "text": "I wait 1_000 cycles"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "$D020@io is not $0E",
+       "line": 4,
+       "afterSteps": 1,
+       "check": {
+        "kind": "memory",
+        "address": 53280,
+        "lens": "io",
+        "op": "isNot",
+        "values": [
+         14
+        ]
+       }
+      },
+      {
+       "text": "$D020 is one of $01, 2, 0x03",
+       "line": 5,
+       "afterSteps": 1,
+       "check": {
+        "kind": "memory",
+        "address": 53280,
+        "lens": "cpu",
+        "op": "oneOf",
+        "values": [
+         1,
+         2,
+         3
+        ]
+       }
+      },
+      {
+       "text": "$0400 is $01 $02 $03",
+       "line": 6,
+       "afterSteps": 1,
+       "check": {
+        "kind": "memory",
+        "address": 1024,
+        "lens": "cpu",
+        "op": "is",
+        "values": [
+         1,
+         2,
+         3
+        ]
+       }
+      },
+      {
+       "text": "the CPU is at $E5CD",
+       "line": 7,
+       "afterSteps": 1,
+       "check": {
+        "kind": "pc",
+        "address": 58829
+       }
+      },
+      {
+       "text": "$D01C@io is $04 at every frame for 600 frames at raster line 250",
+       "line": 8,
+       "afterSteps": 1,
+       "check": {
+        "kind": "memory",
+        "address": 53276,
+        "lens": "io",
+        "op": "is",
+        "values": [
+         4
+        ],
+        "window": {
+         "frames": 600,
+         "line": 250
+        }
+       }
+      },
+      {
+       "text": "$D020 is one of $01, $02 throughout the next 10 frames",
+       "line": 9,
+       "afterSteps": 1,
+       "check": {
+        "kind": "memory",
+        "address": 53280,
+        "lens": "cpu",
+        "op": "oneOf",
+        "values": [
+         1,
+         2
+        ],
+        "window": {
+         "frames": 10
+        }
+       }
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "check errors",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then $D020 is not $01 $02\n  And $10000 is $01\n  And $D020@vic is $01\n  And $D020 is $100\n  And $FFFF is $01 $02\n  And the CPU is at nowhere\n  And the screen shows \"  \"\n  And $D020 is $01 throughout the next 0 frames\n  And $D020 is $01 throughout 5 frames\n  And the CPU is at $1000 throughout the next 5 frames\n  And $D020 is $01 throughout the next 5 frames at raster line 2000\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 4,
+     "message": "\"$D020 is not $01 $02\": \"is not\" takes one byte — use \"is one of\" for a set"
+    },
+    {
+     "line": 5,
+     "message": "\"$10000 is $01\": $10000 is not an address"
+    },
+    {
+     "line": 6,
+     "message": "\"$D020@vic is $01\": vic is not a lens (cpu, ram, io, rom, cart)"
+    },
+    {
+     "line": 7,
+     "message": "\"$D020 is $100\": $100 is not a byte"
+    },
+    {
+     "line": 8,
+     "message": "\"$FFFF is $01 $02\": runs past $FFFF"
+    },
+    {
+     "line": 9,
+     "message": "\"the CPU is at nowhere\": nowhere is not an address"
+    },
+    {
+     "line": 10,
+     "message": "\"the screen shows \"  \"\": nothing to look for"
+    },
+    {
+     "line": 11,
+     "message": "\"$D020 is $01 throughout the next 0 frames\": a window is 1 to 50000 frames"
+    },
+    {
+     "line": 12,
+     "message": "\"$D020 is $01 throughout 5 frames\": a window is \"$ADDR is $VV throughout the next N frames\" or \"$ADDR is $VV at every frame for N frames\", optionally followed by \"at raster line L\""
+    },
+    {
+     "line": 13,
+     "message": "\"the CPU is at $1000 throughout the next 5 frames\": a window is for a memory check — \"$ADDR is $VV throughout the next N frames\". The CPU position and the screen are decided where the step before them ended"
+    },
+    {
+     "line": 14,
+     "message": "\"$D020 is $01 throughout the next 5 frames at raster line 2000\": raster line 2000 is not a line of any C64"
+    },
+    {
+     "line": 1,
+     "message": "scenario \"s\": no Then — a scenario without a criterion cannot pass or fail"
+    }
+   ]
+  },
+  {
+   "name": "prose checks",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 1 frames\n  Then $D020 is blue\n  And the intro plays\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "$D020 is blue",
+       "line": 4,
+       "afterSteps": 1
+      },
+      {
+       "text": "the intro plays",
+       "line": 5,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "step errors",
+   "src": "Scenario: s\n  Given a bare machine\n  When I wait 0 frames\n  And I hold the key \"FOO\" for 3 frames\n  And I hold the key \"A\" for 0 frames\n  And I hold joystick 3 up for 2 frames\n  And I hold joystick 2 sideways for 2 frames\n  And I hold joystick 2 up for 0 frames\n  And I start holding joystick 2 up for 3 frames\n  And I hold the key \"A\"\n  And I wait until the moon rises within 10 frames\n  And I wait until $D020 is 300 within 10 frames\n  And I wait until the CPU reaches home within 10 frames\n  And I wait until the screen shows \"\" within 10 frames\n  And I insert the disk\n  And the machine switches\n  And I capture\n  And I wait 5\n  Then it works\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 3,
+     "message": "\"I wait 0 frames\": a wait must be positive"
+    },
+    {
+     "line": 4,
+     "message": "\"I hold the key \"FOO\" for 3 frames\": FOO is not a C64 key. Names are the matrix's own — letters and digits as themselves, plus SPACE, RETURN, RUN_STOP, L_SHIFT, R_SHIFT, CTRL, C_EQ, HOME, DEL, F1/F3/F5/F7, CRSR_RT, CRSR_DN, LARROW, UP_ARROW, POUND, RESTORE"
+    },
+    {
+     "line": 5,
+     "message": "\"I hold the key \"A\" for 0 frames\": a press must last at least one frame — a title that scans the keyboard itself does it once per frame, so a shorter press is never seen"
+    },
+    {
+     "line": 6,
+     "message": "\"I hold joystick 3 up for 2 frames\": a press states its port, its directions and how long it is HELD — e.g. `I hold joystick 2 down and fire for 3 frames`"
+    },
+    {
+     "line": 7,
+     "message": "\"I hold joystick 2 sideways for 2 frames\": sideways is not a direction (up, down, left, right, fire)"
+    },
+    {
+     "line": 8,
+     "message": "\"I hold joystick 2 up for 0 frames\": a press must last at least one frame — a C64 samples the stick once per frame, so a shorter press is never seen"
+    },
+    {
+     "line": 9,
+     "message": "\"I start holding joystick 2 up for 3 frames\": a start names what is held and nothing else — its end is its own line. `I start holding joystick 2 right` … `I release joystick 2`, or `I start holding the key \"SPACE\"` … `I release the key \"SPACE\"`. A press with nothing happening during it is `I hold … for N frames`"
+    },
+    {
+     "line": 10,
+     "message": "\"I hold the key \"A\"\": a held key states the key and how long it is HELD — e.g. `I hold the key \"SPACE\" for 3 frames`"
+    },
+    {
+     "line": 11,
+     "message": "\"I wait until the moon rises within 10 frames\": understood predicates are \"the drive is idle\", \"the screen is still for N frames\", \"the CPU reaches $XXXX\", \"the screen shows \"TEXT\"\", \"\"region\" shows \"TEXT\"\", \"\"region\" changes\", \"$XXXX is $YY\""
+    },
+    {
+     "line": 12,
+     "message": "\"I wait until $D020 is 300 within 10 frames\": 300 is not a byte"
+    },
+    {
+     "line": 13,
+     "message": "\"I wait until the CPU reaches home within 10 frames\": home is not an address"
+    },
+    {
+     "line": 14,
+     "message": "\"I wait until the screen shows \"\" within 10 frames\": nothing to look for"
+    },
+    {
+     "line": 15,
+     "message": "\"I insert the disk\": an insert needs a quoted medium"
+    },
+    {
+     "line": 16,
+     "message": "\"the machine switches\": a switch names the model — e.g. `the machine switches to c64-ntsc`"
+    },
+    {
+     "line": 17,
+     "message": "\"I capture\": a capture needs a quoted label"
+    },
+    {
+     "line": 1,
+     "message": "scenario \"s\": no When — nothing to run"
+    }
+   ]
+  },
+  {
+   "name": "steps",
+   "src": "Scenario: s\n  Given a bare machine\n  When I hold the keys \"L_SHIFT+RUN_STOP\" for 2 frames\n  And I hold the key \"a, b\" for 1 frame\n  And I hold joystick 1 up+left, fire for 4 frames\n  And I wait until \"score\" changes within 100 frames\n  And I turn to the side \"b.d64\"\n  And I swap in disk \"c.d64\"\n  And I capture \"  \"\n  And I read the series \"0x0400:$10\", \"$D020@io\" every 5 frames for 50 frames at raster line 100\n  And I read the series \"$D020\" and \"$D021\" every frame for 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "key",
+       "keys": [
+        "L_SHIFT",
+        "RUN_STOP"
+       ],
+       "frames": 2,
+       "text": "I hold the keys \"L_SHIFT+RUN_STOP\" for 2 frames"
+      },
+      {
+       "kind": "key",
+       "keys": [
+        "A",
+        "B"
+       ],
+       "frames": 1,
+       "text": "I hold the key \"a, b\" for 1 frame"
+      },
+      {
+       "kind": "joystick",
+       "port": 1,
+       "directions": [
+        "up",
+        "left",
+        "fire"
+       ],
+       "frames": 4,
+       "text": "I hold joystick 1 up+left, fire for 4 frames"
+      },
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "regionChanges",
+        "region": "score"
+       },
+       "timeoutFrames": 100,
+       "text": "I wait until \"score\" changes within 100 frames"
+      },
+      {
+       "kind": "insert",
+       "path": "b.d64",
+       "text": "I turn to the side \"b.d64\""
+      },
+      {
+       "kind": "insert",
+       "path": "c.d64",
+       "text": "I swap in disk \"c.d64\""
+      },
+      {
+       "kind": "capture",
+       "label": "shot",
+       "text": "I capture \"  \""
+      },
+      {
+       "kind": "series",
+       "reads": [
+        {
+         "addr": 1024,
+         "len": 16,
+         "lens": "cpu",
+         "label": "0x0400:$10"
+        },
+        {
+         "addr": 53280,
+         "len": 1,
+         "lens": "io",
+         "label": "$D020@io"
+        }
+       ],
+       "everyFrames": 5,
+       "frames": 50,
+       "line": 100,
+       "text": "I read the series \"0x0400:$10\", \"$D020@io\" every 5 frames for 50 frames at raster line 100"
+      },
+      {
+       "kind": "series",
+       "reads": [
+        {
+         "addr": 53280,
+         "len": 1,
+         "lens": "cpu",
+         "label": "$D020"
+        },
+        {
+         "addr": 53281,
+         "len": 1,
+         "lens": "cpu",
+         "label": "$D021"
+        }
+       ],
+       "everyFrames": 1,
+       "frames": 1,
+       "text": "I read the series \"$D020\" and \"$D021\" every frame for 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 12,
+       "afterSteps": 9
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "series errors",
+   "src": "Scenario: s\n  Given a bare machine\n  When I read the series $D020 every frame for 10 frames\n  And I read the series \"$D020:0\" every frame for 10 frames\n  And I read the series \"$D020:300\" every frame for 10 frames\n  And I read the series \"$FFFF:2\" every frame for 10 frames\n  And I read the series \"$D020\" every 20 frames for 10 frames\n  And I read the series \"$D020\" every frame for 60000 frames\n  And I read the series \"$D020@vic\" every frame for 10 frames\n  And I read the series\n  Then it works\n",
+   "scenarios": [],
+   "issues": [
+    {
+     "line": 3,
+     "message": "\"I read the series $D020 every frame for 10 frames\": a series names its reads in quotes — I read the series \"$D01C:1@io\", \"$D029@io\" every frame for 600 frames"
+    },
+    {
+     "line": 4,
+     "message": "\"$D020:0\": 0 is not a length"
+    },
+    {
+     "line": 5,
+     "message": "\"$D020:300\": 300 bytes — a series samples at most 256 bytes per frame"
+    },
+    {
+     "line": 6,
+     "message": "\"$FFFF:2\": runs past $FFFF"
+    },
+    {
+     "line": 7,
+     "message": "\"I read the series \"$D020\" every 20 frames for 10 frames\": every 20 frames is longer than the 10-frame window"
+    },
+    {
+     "line": 8,
+     "message": "\"I read the series \"$D020\" every frame for 60000 frames\": a window is 1 to 50000 frames"
+    },
+    {
+     "line": 9,
+     "message": "\"$D020@vic\": vic is not a lens (cpu, ram, io, rom, cart)"
+    },
+    {
+     "line": 10,
+     "message": "\"I read the series\": a series is I read the series \"$D01C:1@io\", \"$D029@io\" every frame for 600 frames — optionally \"at raster line 250\""
+    },
+    {
+     "line": 1,
+     "message": "scenario \"s\": no When — nothing to run"
+    }
+   ]
+  },
+  {
+   "name": "regions",
+   "src": "Scenario: s\n  Given a bare machine\n  And the region \"score\" covers 37,1 to 30,1\n  And the region \"big\" covers 0,0 to 40,1\n  And the region covers\n  When I wait until \"score\" shows \"00\" within 10 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "waitUntil",
+       "predicate": {
+        "kind": "regionShows",
+        "region": "score",
+        "needle": "00"
+       },
+       "timeoutFrames": 10,
+       "text": "I wait until \"score\" shows \"00\" within 10 frames"
+      }
+     ],
+     "regions": [
+      {
+       "name": "score",
+       "rect": {
+        "col": 30,
+        "row": 1,
+        "cols": 8,
+        "rows": 1
+       },
+       "text": "And the region \"score\" covers 37,1 to 30,1"
+      }
+     ],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 7,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": [
+    {
+     "line": 4,
+     "message": "\"And the region \"big\" covers 0,0 to 40,1\": the text screen is 40x25, so 0,0 to 39,24 is the whole of it"
+    },
+    {
+     "line": 5,
+     "message": "\"And the region covers\": a region is either a rectangle — `Given the region \"score\" covers 30,1 to 37,1` — or a bare name the project store knows"
+    }
+   ]
+  },
+  {
+   "name": "headers",
+   "src": "# targets: finding/a, finding/b\n# mask: cycles\nScenario: one\n# model: c64-ntsc\n# targets: x\n  Given a bare machine\n# mask: late\n# model: c64-pal\n  When I wait 1 frames\n  Then it works\nScenario: two\n  Given the disk \"game.d64\"\n  When I wait 2 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "one",
+     "targets": [
+      "finding/a",
+      "finding/b",
+      "x"
+     ],
+     "origin": {
+      "kind": "bare"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 10,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [
+      "cycles"
+     ],
+     "line": 3,
+     "model": "c64-ntsc"
+    },
+    {
+     "name": "two",
+     "targets": [],
+     "origin": {
+      "kind": "medium",
+      "path": "game.d64"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 2,
+       "unit": "frames",
+       "text": "I wait 2 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 14,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [
+      "late"
+     ],
+     "line": 11,
+     "model": "c64-pal"
+    }
+   ],
+   "issues": []
+  },
+  {
+   "name": "a medium in single quotes",
+   "src": "Scenario: s\n  Given the cart 'x.crt'\n  When I wait 1 frames\n  Then it works\n",
+   "scenarios": [
+    {
+     "name": "s",
+     "targets": [],
+     "origin": {
+      "kind": "medium",
+      "path": "x.crt"
+     },
+     "steps": [
+      {
+       "kind": "wait",
+       "count": 1,
+       "unit": "frames",
+       "text": "I wait 1 frames"
+      }
+     ],
+     "regions": [],
+     "criteria": [
+      {
+       "text": "it works",
+       "line": 4,
+       "afterSteps": 1
+      }
+     ],
+     "mask": [],
+     "line": 1
+    }
+   ],
+   "issues": []
+  }
+ ]
+}

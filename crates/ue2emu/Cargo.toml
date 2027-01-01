@@ -39,6 +39,9 @@ gdbstub = "0.7"
 gdbstub_arch = "0.3"
 # SID audio out (--audio), the backend TRX64 trx64-cli uses (CoreAudio / ALSA / WASAPI).
 cpal = "0.15"
+# S50: the .feature notation's patterns (C64RE's regular expressions) and each scenario's scratch flash.
+regex = "1"
+tempfile = "3"
 
 [dev-dependencies]
 rv32 = { path = "../rv32" }

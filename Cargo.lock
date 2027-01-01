@@ -2765,6 +2765,7 @@ dependencies = [
  "gdbstub",
  "gdbstub_arch",
  "png",
+ "regex",
  "rv32",
  "serde_json",
  "sha2",
