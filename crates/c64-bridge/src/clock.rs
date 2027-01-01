@@ -18,10 +18,11 @@ impl Clock {
         Clock { now, cycles, hz }
     }
 
-    /// C64 cycle count at emulator clock `now` (not before the anchor), rounded down. Computed from the anchor, so
-    /// rounding never accumulates.
+    /// C64 cycle count at emulator clock `now`, rounded down; before the anchor, the anchor's count. Computed from the
+    /// anchor, so rounding never accumulates. A model switch anchors at the time of the cycle the C64 stands on, and
+    /// the slice's last instruction can have run a few cycles past `now`, so the anchor can lie just after it.
     pub fn cycles(&self, now: u64) -> u64 {
-        let clocks = u128::from(now - self.now);
+        let clocks = u128::from(now.saturating_sub(self.now));
         self.cycles + (clocks * u128::from(self.hz) / u128::from(CLOCK_HZ)) as u64
     }
 
@@ -56,5 +57,15 @@ mod tests {
         let clock = Clock::new(0, 0, 1_022_730);
         assert_eq!(clock.cycles(CLOCK_HZ), 1_022_730, "1 s");
         assert_eq!(clock.cycles(CLOCK_HZ / 60), 17_045, "one 60 Hz frame, about 263 x 65 = 17 095 cycles");
+    }
+
+    /// A switch to PAL after the slice's last instruction ran past its end: the anchor lies after `now`, and the
+    /// count there is the anchor's, not a wrapped subtraction (it ran the C64 on without end, S50's smoke on 3.16).
+    #[test]
+    fn before_the_anchor_is_the_anchor() {
+        let anchored = Clock::new(1000, 50_000, C64_HZ);
+        assert_eq!(anchored.cycles(999), 50_000);
+        assert_eq!(anchored.cycles(0), 50_000);
+        assert_eq!(anchored.cycles(1000), 50_000);
     }
 }

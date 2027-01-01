@@ -62,7 +62,9 @@ the NTSC clock.
 
 The bridge moves the rest:
 - **Clock.** `Clock` takes the rate from `timing().cpu_hz` (985 248 or 1 022 730) and is re-anchored at the switch,
-  so the cycles owed before it are counted at the old rate.
+  so the cycles owed before it are counted at the old rate. The anchor is the time of the cycle the C64 stands on, which
+  can lie a few cycles after the slice's end when its last instruction ran past it; until then the count is the
+  anchor's (`clock.rs`). Before 0.9.0 the subtraction wrapped there and the C64 ran on without end.
 - **reSID.** Every engine gets `set_clock_freq(cpu_hz)`, which re-samples without restarting the oscillators. The
   cadence for the samples owed while no engine runs follows the same rate. The SID worker (S20) gets it in order with
   the writes.
