@@ -45,9 +45,11 @@ Four decisions worth keeping in view:
   The sampler mixes *behind* it: the sink `Sid` pushes into is a mixer that adds the voices and forwards the sum, so
   reSID keeps owning the clock and the only thing that changed is what the sink is.
 - **The block is attached before the REU** and stays on the port for the life of the machine, because
-  `C64_SAMPLER_ENABLE` gates the window, not the block's existence. That order matters: TRX64's REU mirrors its
-  registers across `$DF20-$DFFF`, the U64's does not, and TRX64's device chain keeps the **first** answer. Without
-  the sampler in front, `audio_detect()`'s 256 zero reads would get the REU's status register instead.
+  `C64_SAMPLER_ENABLE` gates the window, not the block's existence. TRX64's device chain gives every device each
+  access and keeps the **first** read answer. Since TRX64 v0.14.14 (UE2 0.8.4) its REU decodes only `$DF00-$DF1F`
+  on the u64 profile, as the U64's does, so `$DF20-$DFFF` is the sampler's alone. Before, the REU mirrored its
+  registers there: the order kept `audio_detect()`'s 256 zero reads off the REU's status register, but every write
+  to the window reached the REU too, which broke PETSCII Fighter Ultimate (`docs/status/reu.md`, "Decode").
 - **The store is not the REU's.** Same DDR, same lease, a second cell: the sampler is not gated by `C64_REU_SIZE`,
   so a voice plays with no REU fitted at all.
 
@@ -96,8 +98,9 @@ the voice engine (one-shot end, repeat B→A, equality misses, the enable bit, t
   answers immediately.
 - **No memory contention.** One byte per request with no FIFO, no dropped fetches and no repeated samples under
   load: for the model, memory is always ready.
-- **Open bus.** With the window closed UE2 lets the device answer nothing, so whatever else claims
-  `$DF20-$DFFF` does — in practice the REU's mirror, where hardware would float the bus.
+- **Open bus.** With the window closed UE2 lets the device answer nothing, and since UE2 0.8.4 nothing else on the
+  port claims `$DF20-$DFFF` either, as on hardware, where the bus floats. Before 0.8.4 the REU's mirror answered
+  there.
 - **8-bit interleave** is decoded (step +2) but no client uses it, so it is untested against hardware.
 - **Switching the block off** is `--caps`, and only because this work made the option mean what it says: the
   frontend used to OR `CAPAB_EEPROM`, `CAPAB_COMMAND_INTF` and now `CAPAB_SAMPLER` into the word *after* the command

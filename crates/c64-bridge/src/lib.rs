@@ -372,8 +372,9 @@ impl Trx64Backend {
             drive::DriveSlot::new(&mut m, trx64_core::drive::DrivePosition::B),
         ];
         // S16: the sampler is on the port for the life of the machine, as it is in the FPGA; `C64_SAMPLER_ENABLE`
-        // gates the window, not the block's existence. Attaching it before any REU also settles who answers
-        // `$DF20-$DFFF`: TRX64's REU mirrors its registers there, the U64's does not.
+        // gates the window, not the block's existence. `$DF20-$DFFF` is the sampler's alone: on the u64 profile set
+        // above, TRX64's REU decodes only `$DF00-$DF1F` like the U64's (TRX64 v0.14.14). The order in the chain
+        // decides only reads; a write reaches every device on the port.
         let sampler = sampler::SamplerHandle::default();
         m.attach_expansion_also(Box::new(sampler.clone()));
         // S30: the IEC processor is on the bus for the life of the machine, as in the FPGA; RESET_ENABLE decides

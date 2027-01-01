@@ -1,6 +1,6 @@
 # Features
 
-One line per feature, as of 0.8.3 (TRX64 v0.14.13). Details: `docs/status/`, specs: `docs/specs/`. What is missing:
+One line per feature, as of 0.8.4 (TRX64 v0.14.14). Details: `docs/status/`, specs: `docs/specs/`. What is missing:
 `docs/status/gaps.md`.
 
 ## Firmware and board
@@ -85,7 +85,7 @@ One line per feature, as of 0.8.3 (TRX64 v0.14.13). Details: `docs/status/`, spe
   registry's TLS, and a stub of its ESP32 boot control at 0x10060910 (S49).
 - MultiCore update packages (`.txu`, S46): `run --firmware X.txu` runs the host app inside, `install --update X.txu`
   checks and writes the parts as the host app does.
-- REU on the firmware's DDR, preload and "Save REU"; GeoRAM.
+- REU on the firmware's DDR, preload and "Save REU", registers at `$DF00-$DF1F` only as on the U64; GeoRAM.
 
 ## Cartridges
 
