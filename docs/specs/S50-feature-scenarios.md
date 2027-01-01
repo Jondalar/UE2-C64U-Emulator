@@ -135,7 +135,8 @@ after each slice). `ue2-mcp`: `emu_scenario`.
 
 Found while building, not in the decisions above:
 - **The REST service on 1.2.1.** Commodore's C64U 1.2.1 ships "Web Remote Control Service" disabled, so D2's media
-  could not go in. The runner enables it in the scratch flash, in a `.cfg` after the user's.
+  could not go in. The runner enables it in the scratch flash, in a `.cfg` after the user's; the user's flash file is
+  not changed. Kept so (Alex, 2027-01-01): the runner switches it on, not the person.
 - **D4's timing.** The firmware writes the video format at once, but the bridge switches the C64 at the next frame
   boundary after the write (S25 §2). The switch lands within a frame of the write, not on it.
 - **C64RE's bitmap test.** C64RE refuses screen text when TRX64's mode number has `(mode & 3) == 2`, which is
