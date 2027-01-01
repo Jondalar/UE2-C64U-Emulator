@@ -2,7 +2,8 @@
 """End-to-end smoke test of the ue2-mcp server over stdio (docs/status/mcp.md).
 
 Drives target/release/ue2-mcp like an MCP client: initialize, tools/list, emu_start (net), emu_expect console,
-emu_button, emu_expect screen, emu_screenshot, emu_rest GET /v1/info, emu_key, emu_console, emu_stop.
+emu_button, emu_expect screen, emu_screenshot, emu_rest GET /v1/info, emu_key, emu_console, emu_stop; then
+emu_scenario (S50 T7) on a feature written next to --shot: BASIC answers a typed line, one line stays unchecked.
 Prints the JSON-RPC transcript (image data elided) and exits non-zero when a step fails.
 
     scripts/mcp-smoke.py [--server PATH] [--firmware PATH] [--shot PATH]
@@ -12,6 +13,7 @@ The server takes its paths from the environment (UE2EMU_BIN, UE2_FIRMWARE_TREE, 
 import argparse
 import base64
 import json
+import os
 import subprocess
 import sys
 import time
@@ -117,6 +119,28 @@ def main():
         c.call("emu_console", {"id": iid, "tail_lines": 5})
     finally:
         c.call("emu_stop", {"id": iid}, check=lambda r, t: '"graceful_quit": true' in t[1])
+
+    # S50 T7: a feature on emulators of the tool's own.
+    feature = os.path.join(os.path.dirname(os.path.abspath(args.shot)), "mcp-smoke.feature")
+    os.makedirs(os.path.dirname(feature), exist_ok=True)
+    with open(feature, "w") as f:
+        f.write("Scenario: BASIC through emu_scenario\n"
+                "  Given a bare machine\n"
+                "  When I wait until the screen shows \"READY.\" within 600 frames\n"
+                "  And I type \"PRINT 6*7{RETURN}\"\n"
+                "  And I wait 10 frames\n"
+                "  Then the screen shows \" 42\"\n"
+                "  And the intro plays\n")
+
+    def verdicts_ok(res, texts):
+        d = json.loads(texts[0])
+        r = d["results"][0]
+        return d["exitCode"] == 0 and r["verdict"] == "PASS" and r["checks"][0]["pass"] and len(r["unchecked"]) == 1
+    scenario = {"feature": feature, "c64_roms": True}
+    if args.firmware:
+        scenario["firmware"] = args.firmware
+    c.call("emu_scenario", scenario, check=verdicts_ok)
+    os.remove(feature)
     c.proc.stdin.close()
     c.proc.wait(timeout=30)
     print("server exit code", c.proc.returncode)

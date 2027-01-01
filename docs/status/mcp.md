@@ -123,6 +123,7 @@ Conventions:
 | `emu_monitor` | `id`, `command` (one monitor command), `timeout_ms?` (60000) | the monitor's text: `r`, `m`, `d`, `bk`, `flow`, `help`, `device c64\|drive8\|fw` (S23). Needs a C64 in the instance. Run control: `g`, `z`/`step`, `n`, `ret`, `until`, `c64 halt\|go\|step`, `fw halt\|go\|step` (`docs/status/monitor.md`) |
 | `emu_leds` | `id` | JSON (S48): `board`, `now_ms`, `case` (LED 1-3), `case_select` (the selector, or null before the app writes it), `shift_locked`, `lock_off`, `keyboard` (71 `[r, g, b]`, LED 71 the lamp; null without the C64U keyboard board), `strip` (84 `[r, g, b]`; null while `U64_LEDSTRIP_EN` is 0 or without LED engines). `emu_control` with `shiftlock` presses SHIFT LOCK, with `leds-png <path>` writes the LED picture |
 | `emu_control` | `id`, `command` (one protocol line), `timeout_ms?` (60000) | raw result lines + `ok` |
+| `emu_scenario` | `feature` (file or directory), `scenario?`, `input_offset_cycles?`, `jitter_seed?`, `sweep?`, `captures?`, the machine options of `emu_start` (`firmware?`, `roms?`, `flash?`, `c64_roms?`, `sd?`, `usb_dirs?`, `cart_slot?`, `speed?`, `extra_args?`), `timeout_ms?` (1800000) | `ue2emu scenario --json`'s answer: `{parseErrors, results, exitCode}`, per scenario the verdict (PASS / FAIL / UNCHECKED / ERROR and its reason) and per check `pass`, `actual`, `cycle` (S50, `docs/status/scenarios.md`). Every scenario runs on an emulator of its own; a flash path is read, never written; silent unless `extra_args` has `--audio on` |
 
 **Key names** (`emu_key`, control `key`):
 
@@ -199,6 +200,7 @@ The calls a session makes, with results trimmed from the verification run below 
 7. `emu_rest GET /v1/info` (200)
 8. `emu_key`, `emu_console`
 9. `emu_stop` (graceful)
+10. `emu_scenario` on a feature written next to the screenshot (S50 T7)
 
 It prints the JSON-RPC transcript and exits non-zero on any failed step.
 
@@ -210,7 +212,8 @@ Result on the upstream ELF (3.15): every step passed, 15 tools listed. Boot took
 answered on the first attempt after 5.7 s (DHCP and web server start). The server exited 0. After the `--cart-slot`
 merge the server lists 16 tools (the two build tools removed, `emu_usb_sync`, `emu_cart_info` and `emu_cart_save`
 added) and the smoke passes again; `cart_slot` together with `c64_roms` is checked in `docs/status/cart-slot.md`.
-S23 added `emu_monitor`: 17 tools. S48 added `emu_leds`: 18 tools.
+S23 added `emu_monitor`: 17 tools. S48 added `emu_leds`: 18 tools. S50 added `emu_scenario`: 19 tools; the smoke's
+last step runs a feature through it (BASIC answers a typed line, one line unchecked): PASS, exit code 0, 1.4 s wall.
 
 With the web UI proxy (`http` = `--web-port`) the smoke passes unchanged: `rest_url` `http://127.0.0.1:56351`, the
 emulator's stderr `net: web UI http://127.0.0.1:56351/ (proxy to guest port 80 through 127.0.0.1:56355; …)`, and

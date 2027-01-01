@@ -798,6 +798,11 @@ impl ConsoleLog {
         }
     }
 
+    /// S50: the output kept, as text (the last [`CONSOLE_KEEP`] bytes at least).
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.bytes).into_owned()
+    }
+
     /// True when non-empty `text` starts at or after offset `*mark`; `*mark` then moves just past the first
     /// such occurrence.
     pub fn find_after(&self, text: &str, mark: &mut u64) -> bool {
@@ -1800,6 +1805,8 @@ joy-release 2").0.unwrap();
                         Ok(Command::TrxIo { done }) => {
                             let _ = done.send(false);
                         }
+                        #[cfg(feature = "trx64")]
+                        Ok(Command::Scenario(_)) => {}
                         Ok(Command::Quit) => {
                             log.push((now, None));
                             running.store(false, Ordering::Relaxed);

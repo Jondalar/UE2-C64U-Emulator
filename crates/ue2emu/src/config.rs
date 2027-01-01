@@ -1,4 +1,5 @@
-//! `run --config FILE.toml`: `run` flags from a TOML file (docs/examples/ue2emu.example.toml).
+//! `run --config FILE.toml`: `run` flags from a TOML file (docs/examples/ue2emu.example.toml); `scenario --config`
+//! takes the same file (S50).
 //!
 //! - A key is a long flag of `run` without its dashes (`firmware`, `c64-roms`, `usb-dir`, `web-port`, ...) or a
 //!   visible alias (`elf`); `config` is not a key.
@@ -34,16 +35,17 @@ pub fn with_file(cmd: Command, mut argv: Vec<OsString>) -> Result<Vec<OsString>>
     let mut cmd = cmd.ignore_errors(true);
     cmd.build();
     let Ok(matches) = cmd.try_get_matches_from_mut(argv.iter()) else { return Ok(argv) };
-    let Some(("run", run)) = matches.subcommand() else { return Ok(argv) };
+    // S50: `scenario` takes `run`'s flags, so its config file too.
+    let Some((name @ ("run" | "scenario"), run)) = matches.subcommand() else { return Ok(argv) };
     let Some(file) = run.get_one::<PathBuf>("config") else { return Ok(argv) };
     let path = fs::canonicalize(file).with_context(|| format!("config: read {}", file.display()))?;
     let text = fs::read_to_string(&path).with_context(|| format!("config: read {}", path.display()))?;
     let table: Table = text.parse().with_context(|| format!("config: parse {}", path.display()))?;
-    let run_cmd = cmd.find_subcommand("run").expect("run is a subcommand");
+    let run_cmd = cmd.find_subcommand(name).expect("a subcommand");
     let args = file_args(run_cmd, &path, &table, |id| run.value_source(id) == Some(ValueSource::CommandLine))?;
     let keys = table.len();
     eprintln!("config: loaded {} ({keys} key{})", path.display(), if keys == 1 { "" } else { "s" });
-    let at = argv.iter().skip(1).position(|a| a == "run").map_or(argv.len(), |i| i + 2);
+    let at = argv.iter().skip(1).position(|a| a == name).map_or(argv.len(), |i| i + 2);
     argv.splice(at..at, args);
     Ok(argv)
 }

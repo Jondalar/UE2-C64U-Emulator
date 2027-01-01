@@ -15,6 +15,8 @@ mod leds;
 mod monitor;
 mod net;
 mod runner;
+#[cfg(feature = "trx64")]
+mod scenario;
 mod usb;
 mod usbdir;
 #[cfg(feature = "trx64")]
@@ -46,6 +48,39 @@ enum Cmd {
     /// Print every setting of a firmware image as a .cfg with its defaults, for `run --settings`
     /// (docs/specs/S21-settings.md).
     Settings(SettingsArgs),
+    /// Run C64RE's Gherkin .feature files with the Ultimate's steps, each scenario on a fresh machine; `run`'s options
+    /// choose the machine (docs/status/scenarios.md, docs/specs/S50-feature-scenarios.md).
+    #[cfg(feature = "trx64")]
+    Scenario(Box<ScenarioArgs>),
+}
+
+/// `ue2emu scenario` (S50).
+#[cfg(feature = "trx64")]
+#[derive(Args)]
+struct ScenarioArgs {
+    /// .feature files, or directories searched for them
+    #[arg(required = true, value_name = "FILE|DIR")]
+    paths: Vec<PathBuf>,
+    /// Only the scenarios whose name contains this text (case ignored)
+    #[arg(long, value_name = "NAME")]
+    scenario: Option<String>,
+    /// The result as JSON: {parseErrors, results, exitCode}
+    #[arg(long)]
+    json: bool,
+    /// Where `I capture "label"` writes <scenario>/<label>.png [default: captures/ beside the feature file]
+    #[arg(long, value_name = "DIR")]
+    captures: Option<PathBuf>,
+    /// Every input step presses this many cycles past where it would (C64RE Spec 899)
+    #[arg(long, value_name = "N", conflicts_with_all = ["jitter_seed", "sweep"])]
+    input_offset: Option<u64>,
+    /// Every input step presses at an offset in the frame drawn from this seed
+    #[arg(long, value_name = "S", allow_negative_numbers = true, conflicts_with = "sweep")]
+    jitter_seed: Option<i64>,
+    /// Run each scenario K times, the inputs at K places in the frame (offset i × frame / K)
+    #[arg(long, value_name = "K")]
+    sweep: Option<u64>,
+    #[command(flatten)]
+    run: RunArgs,
 }
 
 #[derive(Args)]
@@ -359,7 +394,33 @@ fn main() -> Result<()> {
         Cmd::Run(args) => run(*args),
         Cmd::Install(args) => install::install(args),
         Cmd::Settings(args) => settings(args),
+        #[cfg(feature = "trx64")]
+        Cmd::Scenario(args) => std::process::exit(scenario_cmd(*args)?),
     }
+}
+
+/// `ue2emu scenario`: the features, on machines `run`'s options describe; exits 0, 1 or 2 as C64RE's feature runs do.
+#[cfg(feature = "trx64")]
+fn scenario_cmd(a: ScenarioArgs) -> Result<i32> {
+    for (given, flag) in [(a.run.script.is_some(), "--script"), (a.run.control.is_some(), "--control"), (a.run.gdb.is_some(), "--gdb")] {
+        if given {
+            bail!("{flag}: a scenario drives the machine itself");
+        }
+    }
+    let setup = configure(scenario_machine(a.run))?;
+    // S50 D2: media go in through the firmware's REST API on a forward of the scenario's own.
+    if let Some(net) = setup.opts.net.as_ref().filter(|n| n.mode != net::NetMode::User) {
+        bail!("--net {:?}: a scenario reaches the firmware's REST API through --net user, which it switches on itself", net.mode);
+    }
+    let opts = scenario::Options {
+        paths: a.paths,
+        scenario: a.scenario,
+        json: a.json,
+        captures: a.captures,
+        placement: scenario::offset::Placement { offset: a.input_offset, seed: a.jitter_seed },
+        sweep: a.sweep,
+    };
+    scenario::main(&opts, &setup)
 }
 
 fn default_firmware() -> PathBuf {
@@ -377,7 +438,46 @@ fn settings(a: SettingsArgs) -> Result<()> {
     Ok(())
 }
 
+/// `run`'s options as a scenario takes them: always headless, so the speakers stay off unless `--audio on` asks for
+/// them, as with `run --headless`; `--audio-wav` writes its file either way (S50 §3).
+#[cfg(feature = "trx64")]
+fn scenario_machine(mut run: RunArgs) -> RunArgs {
+    run.headless = true;
+    run
+}
+
+/// What `run`'s options make: the machine, how it runs, and the C64 ROMs still to go into its flash.
+pub struct MachineSetup {
+    pub cfg: MachineConfig,
+    pub opts: RunOptions,
+    pub headless: bool,
+    pub c64_roms: c64roms::C64RomsArgs,
+}
+
+impl MachineSetup {
+    /// `--c64-roms` into the flash image `cfg` names, before the machine opens it.
+    pub fn apply_c64_roms(&self, cfg: &MachineConfig) -> Result<()> {
+        self.c64_roms.apply(cfg.flash_image.as_deref(), cfg.capabilities, cfg.flash_chip, &cfg.rom_dir)
+    }
+}
+
 fn run(a: RunArgs) -> Result<()> {
+    let setup = configure(a)?;
+    // Before the machine opens the image.
+    setup.apply_c64_roms(&setup.cfg)?;
+    let MachineSetup { cfg, opts, headless, .. } = setup;
+    if headless {
+        if opts.leds {
+            eprintln!("--leds: no window with --headless; the control commands leds and leds-png show the lights");
+        }
+        runner::run_headless(cfg, opts)
+    } else {
+        window::run_window(cfg, opts)
+    }
+}
+
+/// `run`'s options as a machine and its run options.
+fn configure(a: RunArgs) -> Result<MachineSetup> {
     let elf = a.elf.unwrap_or_else(default_firmware);
     let roms = a.roms.unwrap_or_else(|| repo_root().join("firmware/1541ultimate/roms"));
 
@@ -428,8 +528,6 @@ fn run(a: RunArgs) -> Result<()> {
         bail!("--cart-slot needs the TRX64 C64 (--c64 trx64)");
     }
     let audio = audio::configure(a.audio, a.headless);
-    // Before the machine opens the image.
-    a.c64_roms.apply(cfg.flash_image.as_deref(), cfg.capabilities, cfg.flash_chip, &cfg.rom_dir)?;
 
     let opts = RunOptions {
         speed: match a.speed {
@@ -452,6 +550,7 @@ fn run(a: RunArgs) -> Result<()> {
         cor_dir: a.cor_dir,
         core_dir: a.core_dir,
         leds: a.leds,
+        console_stdout: true,
         monitor_dir: match a.monitor_dir {
             Some(dir) => {
                 if !dir.is_dir() {
@@ -462,15 +561,7 @@ fn run(a: RunArgs) -> Result<()> {
             None => std::env::current_dir()?,
         },
     };
-
-    if a.headless {
-        if opts.leds {
-            eprintln!("--leds: no window with --headless; the control commands leds and leds-png show the lights");
-        }
-        runner::run_headless(cfg, opts)
-    } else {
-        window::run_window(cfg, opts)
-    }
+    Ok(MachineSetup { cfg, opts, headless: a.headless, c64_roms: a.c64_roms })
 }
 
 #[cfg(test)]
@@ -522,6 +613,26 @@ mod tests {
         assert_eq!((chip, caps, explicit, c64u), (FlashChip::W25q128, 0x3400_0226, false, true));
         assert_eq!(line, "flash: W25Q128 (--board c64cu), FPGA type 3");
         assert_eq!(pick(&["--board", "c64cu", "--caps", "24000226"]).1, 0x2400_0226, "--caps wins");
+    }
+
+    /// S50 §3: a scenario is headless: no speakers unless `--audio on`, and a WAV either way.
+    #[test]
+    fn a_scenario_is_silent_unless_asked() {
+        let scenario = |args: &[&str]| {
+            let argv: Vec<OsString> =
+                ["ue2emu", "scenario", "x.feature"].iter().chain(args).map(OsString::from).collect();
+            let argv = config::with_file(Cli::command(), argv).unwrap();
+            let Cmd::Scenario(a) = Cli::try_parse_from(argv).unwrap().cmd else { panic!("scenario") };
+            let run = scenario_machine(a.run);
+            audio::configure(run.audio, run.headless)
+        };
+        assert!(!scenario(&[]).device);
+        assert!(scenario(&["--audio", "on"]).device);
+        assert!(!scenario(&["--audio", "off"]).device);
+        let wav = scenario(&["--audio-wav", "out.wav"]);
+        assert_eq!((wav.device, wav.wav), (false, Some(PathBuf::from("out.wav"))));
+        let run = run_args(&[]);
+        assert!(audio::configure(run.audio, run.headless).device, "run with a window keeps its speakers");
     }
 
     /// Issue #55: the core number from the firmware's bitstream for the machine's FPGA type, else from the flash;

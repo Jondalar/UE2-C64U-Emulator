@@ -96,6 +96,8 @@ pub struct RunOptions {
     pub core_dir: Option<PathBuf>,
     /// S48 `--leds`: the LED window beside the C64 picture (window mode only).
     pub leds: bool,
+    /// The firmware console goes to stdout as well; S50's scenarios keep stdout for their result.
+    pub console_stdout: bool,
 }
 
 pub enum Command {
@@ -115,6 +117,9 @@ pub enum Command {
     Core { absent: bool, done: Sender<Result<String, String>> },
     /// S42: whether the machine has the TRX block (`Machine::trx_io`), which decides what `button` and `rocker` do.
     TrxIo { done: Sender<bool> },
+    /// S50: a scenario's request: hold the machine, run it to a C64 cycle, read it, or let it run free.
+    #[cfg(feature = "trx64")]
+    Scenario(crate::scenario::live::Req),
     Quit,
 }
 
@@ -187,6 +192,7 @@ pub fn spawn(cfg: MachineConfig, opts: &RunOptions) -> Result<EmuHandle> {
         speed_pct: speed_pct.clone(),
         speed: opts.speed,
         monitor_dir: opts.monitor_dir.clone(),
+        console_stdout: opts.console_stdout,
     };
     let running = RunningFlag(ctl.running.clone());
     let (net_opts, c64, armsid, ring) = (opts.net.clone(), opts.c64, opts.audio.armsid, opts.ring);
@@ -473,6 +479,7 @@ struct EmuThread {
     mips: Arc<AtomicU64>,
     speed_pct: Arc<AtomicU64>,
     speed: Speed,
+    console_stdout: bool,
     /// S38 `--monitor-dir`.
     #[cfg_attr(not(feature = "trx64"), allow(dead_code))]
     monitor_dir: PathBuf,
@@ -505,6 +512,8 @@ impl EmuThread {
         }
         // Emulated ms of the quit request: the machine keeps running while a --usb-dir guest write is recent.
         let mut quit_at: Option<u64> = None;
+        // S50: a scenario's hold and its runs to C64 cycles.
+        let mut scenario = ScenarioDriver::default();
         loop {
             // A slice ends at the next timed input, so holds last exactly their emulated length.
             // S23 M3: `fw halt` holds the firmware, and with it the whole machine — the C64 only advances while
@@ -517,7 +526,7 @@ impl EmuThread {
                 // S23 §3: a run to a stop cannot go on with the firmware held; its owner hears so.
                 #[cfg(feature = "trx64")]
                 monitor.finish(&mut machine, vice.as_mut());
-                if apply_commands(&mut machine, commands, &mut inputs, &mut usb_dirs, &mut cart, &mut monitor, core.as_ref()) {
+                if apply_commands(&mut machine, commands, &mut inputs, &mut usb_dirs, &mut cart, &mut monitor, core.as_ref(), &mut scenario) {
                     usb_dirs.finish(&mut machine, true);
                     cart.finish(&mut machine);
                     report(&machine);
@@ -526,7 +535,22 @@ impl EmuThread {
                 thread::sleep(HELD_POLL);
                 continue;
             }
+            // S50: a scenario holds the whole machine between its requests; a request wakes the thread at once.
+            if scenario.stands() {
+                if apply_commands(&mut machine, commands, &mut inputs, &mut usb_dirs, &mut cart, &mut monitor, core.as_ref(), &mut scenario) {
+                    usb_dirs.finish(&mut machine, true);
+                    cart.finish(&mut machine);
+                    report(&machine);
+                    return Ok(());
+                }
+                if scenario.stands() {
+                    thread::park_timeout(HELD_POLL);
+                }
+                pacer = Pacer::new(machine.now_ms());
+                continue;
+            }
             let slice = inputs.slice_insns(machine.bus.now, machine.cfg.clocks_per_insn, SLICE_INSNS);
+            let slice = scenario.slice(&mut machine, slice);
             let exit = match gdb.as_mut() {
                 None => machine.run(slice),
                 Some(server) => {
@@ -566,12 +590,16 @@ impl EmuThread {
             if !console.is_empty() {
                 // small_printf.cc:236-243 sends "\r\n"; the host terminal wants "\n".
                 console.retain(|&b| b != b'\r');
-                stdout.write_all(&console).and_then(|()| stdout.flush()).context("writing the console to stdout")?;
+                if self.console_stdout {
+                    stdout.write_all(&console).and_then(|()| stdout.flush()).context("writing the console to stdout")?;
+                }
                 self.console.lock().unwrap_or_else(PoisonError::into_inner).push(&console);
             }
+            // S50: the C64 synced and a scenario's run answered once the console of the slice is in.
+            scenario.after_slice(&mut machine);
 
             let quit =
-                apply_commands(&mut machine, commands, &mut inputs, &mut usb_dirs, &mut cart, &mut monitor, core.as_ref())
+                apply_commands(&mut machine, commands, &mut inputs, &mut usb_dirs, &mut cart, &mut monitor, core.as_ref(), &mut scenario)
                     || quit_at.is_some();
             usb_dirs.poll(&mut machine);
 
@@ -634,6 +662,27 @@ impl EmuThread {
             }
         }
     }
+}
+
+/// S50: a scenario's side of the run loop; without the C64 there is none, and nothing holds the machine.
+#[cfg(feature = "trx64")]
+type ScenarioDriver = crate::scenario::live::Driver;
+
+#[cfg(not(feature = "trx64"))]
+#[derive(Default)]
+struct ScenarioDriver;
+
+#[cfg(not(feature = "trx64"))]
+impl ScenarioDriver {
+    fn stands(&self) -> bool {
+        false
+    }
+
+    fn slice(&self, _machine: &mut Machine, max: u64) -> u64 {
+        max
+    }
+
+    fn after_slice(&mut self, _machine: &mut Machine) {}
 }
 
 /// The monitor's own state between lines: the cursors, the selected device and the assemble mode (S23; without
@@ -738,6 +787,7 @@ fn apply_commands(
     cart: &mut CartSlot,
     monitor: &mut MonitorState,
     core: Option<&CoreFactory>,
+    #[cfg_attr(not(feature = "trx64"), allow(unused_variables))] scenario: &mut ScenarioDriver,
 ) -> bool {
     let quit = loop {
         match commands.try_recv() {
@@ -778,6 +828,8 @@ fn apply_commands(
             Ok(Command::TrxIo { done }) => {
                 let _ = done.send(machine.trx_io());
             }
+            #[cfg(feature = "trx64")]
+            Ok(Command::Scenario(req)) => scenario.serve(machine, req),
             Ok(Command::Quit) | Err(TryRecvError::Disconnected) => break true,
             Err(TryRecvError::Empty) => break false,
         }

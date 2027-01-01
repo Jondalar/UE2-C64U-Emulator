@@ -1,6 +1,7 @@
 # S50 — Scenarios: C64RE's feature files run in ue2emu
 
-**Status:** DECIDED (2027-01-01), D1-D6 with Alex. Being built.
+**Status:** BUILT (2027-01-01), D1-D6 with Alex; T5 (by hand with Alex) open. Usage and vocabulary:
+`docs/status/scenarios.md`.
 **Repo:** UE2 (u64-emulator), standalone. C64RE can adopt the Ultimate extensions later; nothing here changes C64RE or
 TRX64.
 **Reference (the dialect):** C64ReverseEngineeringMCP `e6849552` (2026-12-26):
@@ -77,7 +78,8 @@ Scenario: the PETSCII Fighter run is a feature
   the CPU is at $X, the screen shows "T"; `Given a bare machine`, `Given the region … covers …`.
 - **Run shape.** `ue2emu scenario <file|dir> [--scenario NAME] [--json]` with every `run` option for the machine
   (firmware, board, flash, settings, USB). Each scenario gets a fresh machine from the same start; the flash file is
-  read, never written.
+  read, never written. The run is headless, so the speakers stay off unless `--audio on` asks for them, as with
+  `run --headless`; `--audio-wav` writes its file either way (Alex, 2027-01-01). `emu_scenario` defaults the same.
 - **Verdict.** Per check: pass/fail, the value found, the cycle. Per scenario: PASS / FAIL / UNCHECKED / SKIP / ERROR.
   Exit 0 all passed, 1 a failure, 2 a parse error or every run errored. Text, or JSON with `--json`.
 
@@ -113,3 +115,36 @@ Scenario: the PETSCII Fighter run is a feature
   `mix32(mix32(seed) ^ (index + 1) * 0x27d4eb2f) % frame` per input step; a sweep runs each scenario K times with the
   offsets `i * frame / K`. Every input step's offset, press cycle and release cycle are in the result, so a failing run
   can be repeated exactly. Inputs are scheduled at C64 cycles for this and for frame-timed holds.
+
+## §5 Built (2027-01-01)
+
+Code: `crates/ue2emu/src/scenario/` (`gherkin` the notation, `run` the steps and checks over a `Target`, `live` the
+emulator target and the run loop's side, `rest`, `offset`, `report`). The C64 side: `Trx64Backend::monitor_run_standing`
+(a stop at an address on which the whole C64 stands) and `Machine::sync_c64` (the C64 brought to the machine's clock
+after each slice). `ue2-mcp`: `emu_scenario`.
+
+| Test | Run | Result |
+|---|---|---|
+| T1 | `scenario::tests::t1_*` against `crates/ue2emu/src/scenario/c64re-golden.json` (`scripts/scenario-golden.mjs` on C64RE e6849552: every `VOCABULARY` sample wrapped as C64RE's smoke-814 does, plus 26 refusals and forms) | 64 cases equal; the 4 D1 samples are parse errors that say they are C64RE's |
+| T2 | `scenario::tests::t2_*` | 1000 one-frame waits end within 4 cycles of start + 1000 × 19656 (PAL) and × 17095 (NTSC); holds and typing at their exact cycles |
+| T3 | `scenario::tests::t3_*` | checks decided after the steps above them; verdicts and exit codes as `feature-run.ts` |
+| T4 | `scripts/smoke-scenario.sh` on C64U 1.2.1 | 3 PASS (READY., a typed line, POKE and a memory check also over 20 frames, the console; a PRG by REST, a PC stop, a capture; the menu button and `the menu shows`), one unchecked line; a failed check exits 1; `--sweep 2` passes; the rocker without `--trx-io` exits 2; a bad line exits 2 and runs nothing |
+| T5 | `run/pfu/pfu-fight.feature` headless at `--speed max` (by the builder) | PASS: 4 checked, 1 unchecked, 17 captures, 119 s wall, flash file unchanged. By hand with Alex: open |
+| T6 | `scenario::tests::t6_*` | C64RE's offsets for 6 seeds × 2 frame lengths (from `dist/reel/input-offset.js`); presses and releases at their cycles and listed |
+| T7 | `scripts/mcp-smoke.py` | `emu_scenario` PASS, exit code 0 |
+
+Found while building, not in the decisions above:
+- **The REST service on 1.2.1.** Commodore's C64U 1.2.1 ships "Web Remote Control Service" disabled, so D2's media
+  could not go in. The runner enables it in the scratch flash, in a `.cfg` after the user's.
+- **D4's timing.** The firmware writes the video format at once, but the bridge switches the C64 at the next frame
+  boundary after the write (S25 §2). The switch lands within a frame of the write, not on it.
+- **C64RE's bitmap test.** C64RE refuses screen text when TRX64's mode number has `(mode & 3) == 2`, which is
+  extended-colour text. ue2emu refuses in a bitmap mode (`$D011` bit 5), as §3 says.
+- **`When branch "x" runs for N frames`** is C64RE's variant layer too; it is refused as C64RE's like D1's forms.
+- **Regions.** C64RE's feature runs refuse region predicates (`run-sandbox.ts`); ue2emu answers them as C64RE's
+  capture runs do (`run-scenario.ts`), since §3 builds them.
+- **`the menu shows`** reads the overlay's text only while the overlay is on the picture: a closed menu leaves its
+  text in the text RAM.
+- **The rocker** needs `--trx-io`, as the control language's `rocker`; without it the step is an error.
+- **A medium at the start** runs at the BASIC prompt. A game that needs the REU preload first (PETSCII Fighter) waits
+  for the console line and puts its PRG in with `I insert the disk "x.prg"`.
