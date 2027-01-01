@@ -34,8 +34,8 @@ scripts/smoke-all.sh                                      # release build, every
 ```
 
 - The firmware tests take the tree from `$UE2_FIRMWARE`, default `firmware/1541ultimate` under the repo root; the
-  loader tests skip when its ELF is missing (`crates/ue2-core/src/loader.rs:238-246`). With the firmware, 0.8.4
-  gives 803 passed, 1 ignored.
+  loader tests skip when its ELF is missing (`crates/ue2-core/src/loader.rs:238-246`). With the firmware, 0.9.0
+  gives 819 passed, 1 ignored.
 - `scripts/make-sd-image.sh` (used by `smoke-all.sh`) needs a macOS login session.
 
 ### Platforms
