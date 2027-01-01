@@ -1,6 +1,6 @@
 # S50 — Scenarios: C64RE's feature files run in ue2emu
 
-**Status:** BUILT (2027-01-01), D1-D6 with Alex; T1-T7 pass, T5 watched by Alex. Usage and vocabulary:
+**Status:** BUILT (2027-01-01), released in 0.9.0, D1-D6 with Alex; T1-T7 pass, T5 watched by Alex. Usage and vocabulary:
 `docs/status/scenarios.md`.
 **Repo:** UE2 (u64-emulator), standalone. C64RE can adopt the Ultimate extensions later; nothing here changes C64RE or
 TRX64.
