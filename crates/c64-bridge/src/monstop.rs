@@ -8,6 +8,10 @@
 //! The hold is the one `C64_STOP` gives: `Hold::Cpu`, the 6510 stands and the VIC, the CIAs, the SID and drive 8 run
 //! on. It comes at the instruction boundary itself, not when somebody next looks, so the PC is the asked one. The
 //! monitor then writes `C64_STOP` as the firmware would, which takes the stop over, and clears this one.
+//!
+//! S50: a scenario's `the CPU reaches $X` arms the same stop with [`Trx64Backend::monitor_run_standing`]: at the hit
+//! the whole C64 stands (no chip runs, as in the pause) until [`Trx64Backend::monitor_clear`], which lets it run on
+//! from the cycle it stood at.
 
 use super::Trx64Backend;
 
@@ -26,7 +30,8 @@ pub enum MonitorStop {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MonitorHit {
     pub pc: u16,
-    /// The C64's cycle at the stop. Under the hold the chips run on, so the clock moves past it.
+    /// The C64's cycle at the stop. Under the hold the chips run on, so the clock moves past it; under a standing stop
+    /// (S50) it stays.
     pub cycle: u64,
     /// Instructions retired since the stop was armed.
     pub insns: u64,
@@ -41,6 +46,8 @@ pub(crate) struct MonState {
     /// `instructions_retired` and the cycle when it was armed.
     from: (u64, u64),
     hit: Option<MonitorHit>,
+    /// S50: at the hit the whole C64 stands, not only the 6510.
+    stand: bool,
 }
 
 impl Trx64Backend {
@@ -54,9 +61,21 @@ impl Trx64Backend {
             }
             _ => None,
         };
-        self.mon =
-            MonState { stop: Some(stop), exec, from: (self.m.instructions_retired, self.m.c64_core.clk), hit: None };
+        self.mon = MonState {
+            stop: Some(stop),
+            exec,
+            from: (self.m.instructions_retired, self.m.c64_core.clk),
+            hit: None,
+            stand: false,
+        };
         self.follow_stop();
+    }
+
+    /// S50: [`Self::monitor_run`], and at the hit the whole C64 stands — the VIC, the CIAs, the SID and the drives as
+    /// well — until [`Self::monitor_clear`], so a scenario reads the machine at the cycle the stop took hold.
+    pub fn monitor_run_standing(&mut self, stop: MonitorStop) {
+        self.monitor_run(stop);
+        self.mon.stand = true;
     }
 
     /// Where the armed stop took hold, if it did.
@@ -66,8 +85,18 @@ impl Trx64Backend {
 
     /// Take the stop away, held or not: the 6510 runs unless something else holds it (`C64_STOP`, the reset).
     pub fn monitor_clear(&mut self) {
+        let stood = self.mon_stands();
         self.mon = MonState::default();
         self.follow_stop();
+        // S50: the C64 stood while the emulator's clock ran on to the end of the slice; it continues from its cycle.
+        if stood {
+            self.reanchor();
+        }
+    }
+
+    /// S50: a standing stop took hold, so no C64 cycle runs.
+    pub(crate) fn mon_stands(&self) -> bool {
+        self.mon.stand && self.mon.hit.is_some()
     }
 
     /// The monitor's stop holds the 6510.

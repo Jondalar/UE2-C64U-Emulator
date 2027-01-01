@@ -900,6 +900,16 @@ pub fn parse_font_pkg(src: &str) -> Result<Vec<u64>> {
 /// fragments `#`, alpha/beta `a b`, diamond `*`, ball `o`, blank glyphs (0x00, 0x1B) space.
 const LOW_GLYPHS: &[u8; 32] = b" +-+|++++++#++++ab#*######o ####";
 
+/// Whether the overlay is on the picture, as `Renderer::render_scaled` draws it: the chargen's enable bit
+/// (`REG_TRANSPARENCY` bit 7), or with the TRX block its overlay box. The text RAM keeps a closed menu's text, so
+/// [`text_dump`] alone does not say whether it shows (S50 `the menu shows`).
+pub fn overlay_shown(snap: &DisplaySnapshot) -> bool {
+    match &snap.trx {
+        Some(trx) => TrxBox::new(&snap.regs, trx.mode.as_ref()).on,
+        None => Geometry::new(&snap.regs).visible,
+    }
+}
+
 /// Active text area as ASCII lines (screen codes mapped, trailing spaces trimmed).
 ///
 /// One `\n`-terminated line per ACTIVE_LINES row, starting at POINTER like the chargen. Reverse (bit 7)

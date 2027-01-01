@@ -21,6 +21,8 @@ mod hwlog;
 mod monstop;
 pub mod iec_proc;
 mod keys;
+/// S50: the matrix's key names, for scenarios that press keys by name.
+pub use keys::KEY_NAMES;
 mod reu;
 mod ring;
 mod sampler;
@@ -1308,11 +1310,11 @@ impl C64Backend for Trx64Backend {
         }
         // S37: while the machine pause stands no C64 cycle runs, so the CPU, VIC, CIAs, SID and drives stand and the
         // SID makes no sample of its own. The sampler is the FPGA's and runs on. S38: the same while the transport
-        // holds the C64 on an anchor.
-        if self.paused || self.ring_holds() || self.tap.pos_hold || self.dbg.held {
+        // holds the C64 on an anchor. S50: and while a scenario's stop at an address stands (monstop.rs).
+        if self.paused || self.ring_holds() || self.tap.pos_hold || self.dbg.held || self.mon_stands() {
             self.sampler.with(|s| s.advance_to(now));
             // The pause mutes (top.v:1059), and the output goes on at its rate: the stretch is zeros, not missing.
-            if self.paused || self.dbg.held {
+            if self.paused || self.dbg.held || self.mon_stands() {
                 self.sid.pause_gap(now.saturating_sub(since));
             }
             return;
