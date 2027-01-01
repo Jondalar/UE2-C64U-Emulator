@@ -216,6 +216,12 @@ impl Live {
         Ok(live)
     }
 
+    /// S50: this machine as a scenario window shows it; None once it has stopped.
+    pub fn shown(&self) -> Option<crate::window::Shown> {
+        let emu = self.emu.as_ref()?;
+        Some(crate::window::Shown { ctl: emu.ctl.clone(), mips: emu.mips.clone(), speed_pct: emu.speed_pct.clone() })
+    }
+
     fn emu(&self) -> Result<&EmuHandle> {
         self.emu.as_ref().ok_or_else(|| anyhow!("the emulator has stopped"))
     }

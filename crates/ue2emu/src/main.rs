@@ -407,7 +407,8 @@ fn scenario_cmd(a: ScenarioArgs) -> Result<i32> {
             bail!("{flag}: a scenario drives the machine itself");
         }
     }
-    let setup = configure(scenario_machine(a.run))?;
+    // S50 §3: `run`'s options, the window and the speakers included: with `--headless` neither, unless `--audio on`.
+    let setup = configure(a.run)?;
     // S50 D2: media go in through the firmware's REST API on a forward of the scenario's own.
     if let Some(net) = setup.opts.net.as_ref().filter(|n| n.mode != net::NetMode::User) {
         bail!("--net {:?}: a scenario reaches the firmware's REST API through --net user, which it switches on itself", net.mode);
@@ -420,7 +421,33 @@ fn scenario_cmd(a: ScenarioArgs) -> Result<i32> {
         placement: scenario::offset::Placement { offset: a.input_offset, seed: a.jitter_seed },
         sweep: a.sweep,
     };
-    scenario::main(&opts, &setup)
+    if setup.headless {
+        return scenario::main(&opts, &setup);
+    }
+    // With a window: winit keeps the main thread, the scenarios run on another, and the window follows their machines.
+    let stage = window::Stage::default();
+    let staged = scenario::Staged { setup: &setup, stage: stage.clone() };
+    std::thread::scope(|s| {
+        let worker = std::thread::Builder::new().name("ue2-scenario".into()).spawn_scoped(s, || {
+            // The window closes when the run is over, also when it ends in an error or a panic.
+            let _over = StageOver(stage.clone());
+            scenario::main(&opts, &staged)
+        })?;
+        let shown = window::run_stage(&setup.cfg, &setup.opts, stage.clone());
+        let code = worker.join().map_err(|_| anyhow::anyhow!("the scenario thread panicked"))??;
+        shown.map(|()| code)
+    })
+}
+
+/// Finishes a scenario window's stage when the scenario thread ends, however it ends.
+#[cfg(feature = "trx64")]
+struct StageOver(window::Stage);
+
+#[cfg(feature = "trx64")]
+impl Drop for StageOver {
+    fn drop(&mut self) {
+        self.0.finish();
+    }
 }
 
 fn default_firmware() -> PathBuf {
@@ -436,14 +463,6 @@ fn settings(a: SettingsArgs) -> Result<()> {
     let stores = ue2_core::settings::stores(&tables);
     print!("{}", ue2_core::settings::template(&stores, &elf.display().to_string()));
     Ok(())
-}
-
-/// `run`'s options as a scenario takes them: always headless, so the speakers stay off unless `--audio on` asks for
-/// them, as with `run --headless`; `--audio-wav` writes its file either way (S50 §3).
-#[cfg(feature = "trx64")]
-fn scenario_machine(mut run: RunArgs) -> RunArgs {
-    run.headless = true;
-    run
 }
 
 /// What `run`'s options make: the machine, how it runs, and the C64 ROMs still to go into its flash.
@@ -615,21 +634,23 @@ mod tests {
         assert_eq!(pick(&["--board", "c64cu", "--caps", "24000226"]).1, 0x2400_0226, "--caps wins");
     }
 
-    /// S50 §3: a scenario is headless: no speakers unless `--audio on`, and a WAV either way.
+    /// S50 §3: a scenario with `--headless` is silent unless `--audio on`; with its window it plays, as `run` does; a
+    /// WAV either way.
     #[test]
-    fn a_scenario_is_silent_unless_asked() {
+    fn a_headless_scenario_is_silent_unless_asked() {
         let scenario = |args: &[&str]| {
             let argv: Vec<OsString> =
                 ["ue2emu", "scenario", "x.feature"].iter().chain(args).map(OsString::from).collect();
             let argv = config::with_file(Cli::command(), argv).unwrap();
             let Cmd::Scenario(a) = Cli::try_parse_from(argv).unwrap().cmd else { panic!("scenario") };
-            let run = scenario_machine(a.run);
+            let run = a.run;
             audio::configure(run.audio, run.headless)
         };
-        assert!(!scenario(&[]).device);
-        assert!(scenario(&["--audio", "on"]).device);
+        assert!(!scenario(&["--headless"]).device);
+        assert!(scenario(&["--headless", "--audio", "on"]).device);
+        assert!(scenario(&[]).device, "a scenario with its window plays");
         assert!(!scenario(&["--audio", "off"]).device);
-        let wav = scenario(&["--audio-wav", "out.wav"]);
+        let wav = scenario(&["--headless", "--audio-wav", "out.wav"]);
         assert_eq!((wav.device, wav.wav), (false, Some(PathBuf::from("out.wav"))));
         let run = run_args(&[]);
         assert!(audio::configure(run.audio, run.headless).device, "run with a window keeps its speakers");

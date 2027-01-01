@@ -12,12 +12,16 @@
 //! S48: the host's Caps Lock is SHIFT LOCK (`keymap::CapsLock`; with `--usb-keyboard` it stays a USB key), and
 //! `--leds` opens a second window with the machine's lights (`leds::LedRenderer`), redrawn when they change. Keys
 //! typed there reach the machine as in the main window; closing it leaves the emulator running.
+//!
+//! S50: `ue2emu scenario` without `--headless` opens the same window on a [`Stage`]: every scenario runs on a fresh
+//! machine, and the window follows them in turn ([`run_stage`]). It closes when the last scenario is over; closed
+//! by hand, it stops the scenario that runs and starts no other.
 
 use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
@@ -54,6 +58,99 @@ const LED_POLL: Duration = Duration::from_millis(20);
 const LED_BACKGROUND: u32 = 0x15171B;
 const TITLE_EVERY: Duration = Duration::from_millis(500);
 
+/// How often [`run_stage`] looks for a scenario's first machine before the window opens.
+const STAGE_POLL: Duration = Duration::from_millis(5);
+
+/// S50: a machine as the window shows it: its handle and the numbers for the title.
+#[derive(Clone)]
+pub struct Shown {
+    pub ctl: ControlHandle,
+    pub mips: Arc<AtomicU64>,
+    pub speed_pct: Arc<AtomicU64>,
+}
+
+/// S50: what a scenario window shows: each scenario's machine in turn, set by the scenario thread, and whether the
+/// run is over or the window was closed by hand.
+#[derive(Clone, Default)]
+pub struct Stage(Arc<StageState>);
+
+#[derive(Default)]
+struct StageState {
+    shown: Mutex<Option<Shown>>,
+    /// The scenario thread has finished: the window closes.
+    done: AtomicBool,
+    /// The person closed the window: the scenario that runs is stopped, and no other starts.
+    closed: AtomicBool,
+}
+
+impl Stage {
+    /// A scenario's machine: the window shows it from now on.
+    pub fn show(&self, shown: Shown) {
+        *self.0.shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(shown);
+    }
+
+    /// The run is over: the window closes.
+    pub fn finish(&self) {
+        self.0.done.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the person closed the window.
+    pub fn closed(&self) -> bool {
+        self.0.closed.load(Ordering::SeqCst)
+    }
+
+    fn done(&self) -> bool {
+        self.0.done.load(Ordering::SeqCst)
+    }
+
+    fn current(&self) -> Option<Shown> {
+        self.0.shown.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// S50: the window of a scenario run, on the main thread, following the [`Stage`] until the scenario thread
+/// finishes it. It opens with the first machine; a run that starts none (every file refused) opens no window.
+/// Closed by hand, it stops the machine on show, and [`Stage::closed`] tells the scenario thread to start no other.
+pub fn run_stage(cfg: &MachineConfig, opts: &RunOptions, stage: Stage) -> Result<()> {
+    let first = loop {
+        if let Some(shown) = stage.current() {
+            break shown;
+        }
+        if stage.done() {
+            return Ok(());
+        }
+        std::thread::sleep(STAGE_POLL);
+    };
+    let font_path = cfg.rom_dir.join("chars.bin");
+    let opened = std::fs::read(&font_path)
+        .with_context(|| format!("window: read font {}", font_path.display()))
+        .and_then(|font| Ok((font, EventLoop::new().context("window: create event loop")?)));
+    let (font, event_loop) = match opened {
+        Ok(opened) => opened,
+        Err(e) => {
+            // No window: the run stops as if it had been closed.
+            stage.0.closed.store(true, Ordering::SeqCst);
+            let _ = first.ctl.commands.send(Command::Quit);
+            return Err(e);
+        }
+    };
+    crate::runner::warn_on_c64_char_rom(&font, &font_path);
+    // No host Caps Lock press: the scenario, not the host's keyboard, says what the machine gets.
+    let mut app = App::new(View::of(cfg), opts, &font, first, None, false);
+    app.stage = Some(stage.clone());
+    let looped = event_loop.run_app(&mut app);
+    let window_error = app.error.take();
+    let on_show = app.ctl.clone();
+    drop(app);
+    if !stage.done() {
+        stage.0.closed.store(true, Ordering::SeqCst);
+        // The scenario's next request finds the emulator stopped and ends as an ERROR.
+        let _ = on_show.commands.send(Command::Quit);
+    }
+    looped.context("window: event loop")?;
+    window_error.map_or(Ok(()), Err)
+}
+
 /// Open the emulator window on the main thread; returns when it is closed.
 pub fn run_window(cfg: MachineConfig, opts: RunOptions) -> Result<()> {
     let font_path = cfg.rom_dir.join("chars.bin");
@@ -67,11 +164,7 @@ pub fn run_window(cfg: MachineConfig, opts: RunOptions) -> Result<()> {
     let event_loop = EventLoop::new().context("window: create event loop")?;
 
     let started = Instant::now();
-    let usb_keys = cfg.usb.keyboard.then(UsbKeys::default);
-    let mouse = cfg.usb.mouse.then(MouseCapture::default);
-    let board = cfg.board;
-    // S48 D2: the lock begins as the host's Caps Lock stands; with a USB keyboard the key is that keyboard's.
-    let (caps, caps_press) = if usb_keys.is_none() { CapsLock::for_host() } else { (CapsLock::new(false, false), None) };
+    let view = View::of(&cfg);
     // `_audio` keeps the SID audio stream (`--audio`, on by default here) playing until the window has closed.
     let EmuHandle { ctl, mips, speed_pct, join, audio: _audio } = runner::spawn(cfg, &opts)?;
     if let Some(addr) = &opts.control {
@@ -91,33 +184,8 @@ pub fn run_window(cfg: MachineConfig, opts: RunOptions) -> Result<()> {
         })?;
     }
 
-    if let Some(press) = caps_press {
-        let _ = ctl.commands.send(Command::Input(press));
-    }
-
-    let mut app = App {
-        ctl: ctl.clone(),
-        mips: mips.clone(),
-        speed_pct,
-        leds: opts.leds.then(|| LedWindow::new(board, &font)),
-        caps: usb_keys.is_none().then_some(caps),
-        renderer: Renderer::new(&font),
-        pixels: Vec::new(),
-        image: (0, 0),
-        last_size: (0, 0),
-        held: HeldKeys::default(),
-        usb_keys,
-        mouse,
-        menu_down: false,
-        restore_down: false,
-        window: None,
-        surface: None,
-        error: None,
-        deadline: deadline.map(|d| started + d),
-        next_poll: Instant::now(),
-        drawn_ms: None,
-        next_title: Instant::now(),
-    };
+    let shown = Shown { ctl: ctl.clone(), mips: mips.clone(), speed_pct };
+    let mut app = App::new(view, &opts, &font, shown, deadline.map(|d| started + d), true);
     let looped = event_loop.run_app(&mut app);
     let window_error = app.error.take();
     drop(app);
@@ -169,9 +237,72 @@ struct App {
     /// `now_ms` of the snapshot last drawn: a snapshot with another one is a new picture.
     drawn_ms: Option<u64>,
     next_title: Instant,
+    /// S50: a scenario run's stage; None for `run`, whose one machine is `ctl`.
+    stage: Option<Stage>,
+}
+
+/// What the window takes from the machine's configuration before the machine owns it.
+struct View {
+    board: Board,
+    usb_keyboard: bool,
+    usb_mouse: bool,
+}
+
+impl View {
+    fn of(cfg: &MachineConfig) -> View {
+        View { board: cfg.board, usb_keyboard: cfg.usb.keyboard, usb_mouse: cfg.usb.mouse }
+    }
 }
 
 impl App {
+    /// The window's state for `shown`. S48 D2: with `host_caps` the lock begins as the host's Caps Lock stands (with
+    /// a USB keyboard the key is that keyboard's), and its press goes to the machine now.
+    fn new(view: View, opts: &RunOptions, font: &[u8], shown: Shown, deadline: Option<Instant>, host_caps: bool) -> App {
+        let usb_keys = view.usb_keyboard.then(UsbKeys::default);
+        let mouse = view.usb_mouse.then(MouseCapture::default);
+        let (caps, caps_press) = match usb_keys.is_none() && host_caps {
+            true => CapsLock::for_host(),
+            false => (CapsLock::new(false, false), None),
+        };
+        if let Some(press) = caps_press {
+            let _ = shown.ctl.commands.send(Command::Input(press));
+        }
+        App {
+            ctl: shown.ctl,
+            mips: shown.mips,
+            speed_pct: shown.speed_pct,
+            leds: opts.leds.then(|| LedWindow::new(view.board, font)),
+            caps: usb_keys.is_none().then_some(caps),
+            renderer: Renderer::new(font),
+            pixels: Vec::new(),
+            image: (0, 0),
+            last_size: (0, 0),
+            held: HeldKeys::default(),
+            usb_keys,
+            mouse,
+            menu_down: false,
+            restore_down: false,
+            window: None,
+            surface: None,
+            error: None,
+            deadline,
+            next_poll: Instant::now(),
+            drawn_ms: None,
+            next_title: Instant::now(),
+            stage: None,
+        }
+    }
+
+    /// S50: the next scenario's machine. Whatever the host holds is let go on the old one first.
+    fn switch(&mut self, shown: Shown) {
+        self.release_all();
+        (self.ctl, self.mips, self.speed_pct) = (shown.ctl, shown.mips, shown.speed_pct);
+        self.drawn_ms = None;
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
     fn create_window(&mut self, el: &ActiveEventLoop) -> Result<()> {
         let attrs = Window::default_attributes()
             .with_title("ue2emu")
@@ -437,7 +568,18 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let now = Instant::now();
-        if !self.ctl.running.load(Ordering::Relaxed) || self.deadline.is_some_and(|d| now >= d) {
+        // S50: a scenario window closes when the run is over, not when one scenario's machine stops; a new machine
+        // on the stage takes over the picture.
+        let over = match self.stage.clone() {
+            Some(stage) => {
+                if let Some(next) = stage.current().filter(|s| !Arc::ptr_eq(&s.ctl.now_ms, &self.ctl.now_ms)) {
+                    self.switch(next);
+                }
+                stage.done()
+            }
+            None => !self.ctl.running.load(Ordering::Relaxed),
+        };
+        if over || self.deadline.is_some_and(|d| now >= d) {
             el.exit();
             return;
         }

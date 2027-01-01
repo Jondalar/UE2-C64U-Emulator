@@ -862,6 +862,8 @@ impl Emu {
             "scenario".into(),
             path(&feature),
             "--json".into(),
+            // Without it a scenario opens a window with the speakers on, as `run` does (S50 §3).
+            "--headless".into(),
             "--speed".into(),
             if launch.realtime { "realtime" } else { "max" }.into(),
             "--firmware".into(),

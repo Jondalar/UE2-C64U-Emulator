@@ -15,12 +15,14 @@ ue2emu scenario <file|dir>... [--scenario NAME] [--json] [--captures DIR] \
   scenarios whose name contains NAME (case ignored).
 - **Machine.** `run`'s options choose it: `--firmware`, `--board`, `--flash`, `--settings`, `--usb-dir`, `--sd`,
   `--c64-roms`, `--speed` and the rest. `--script`, `--control` and `--gdb` are refused. `--max-seconds` is ignored.
-  The run is always headless.
+  Window and sound as with `run`: without `--headless` a window shows each scenario's machine in turn and closes
+  when the run is over; closing it by hand stops the run, and the scenarios left end as ERROR. Host keys reach the
+  machine as in `run`'s window; the host's Caps Lock is not pressed into it at the start.
 - **A fresh machine per scenario.** The flash file is copied into a scratch directory, so it is read, never written.
   Without `--flash` every scenario starts on an erased flash; give `--c64-roms` so the C64 reaches BASIC. A
   writable `--usb-dir` gets the guest's writes back, as in `run`. `--usb-dir-work` is the scenario's scratch
   directory.
-- **Sound.** Off by default, as with `run --headless`. `--audio on` plays the SID through the speakers.
+- **Sound.** On with the window, off with `--headless` (as `run`); `--audio on|off` decides either way.
   `--audio-wav FILE` writes a WAV either way; every scenario writes it anew, so the last one's stays.
 - **Network.** The runner switches on `--net user` itself, with a forward from a free host port to the firmware's
   port 80. It also sets the firmware's "Web Remote Control Service" to Enabled in the scratch flash, after your
@@ -149,4 +151,4 @@ anchor`, `variant … assembles|loads`, `the baseline fails|passes`, `equals the
 | Cycle timing (T2), checks and verdicts (T3), input placement (T6) | `scenario::tests` against a fake machine | pass |
 | A feature on the C64U 1.2.1 firmware (T4) | `scripts/smoke-scenario.sh` | 3 PASS, 1 unchecked line, 2 captures; a failed check exits 1; a sweep of 2 passes; the rocker without `--trx-io` exits 2; a bad line exits 2 and runs nothing |
 | `emu_scenario` (T7) | `scripts/mcp-smoke.py` | PASS, exit code 0 |
-| PETSCII Fighter Ultimate (T5) | `run/pfu/pfu-fight.feature`, headless, `--speed max` | PASS: 4 checked, 1 unchecked, 17 captures, 119 s wall; the flash file unchanged. T5 itself (by hand with Alex) is open |
+| PETSCII Fighter Ultimate (T5) | `run/pfu/pfu-fight.feature`, headless, `--speed max`; and with the window and sound at real time | PASS: 4 checked, 1 unchecked, 17 captures, 119 s wall, the flash file unchanged; the windowed run PASS, watched by Alex (2027-01-01) |

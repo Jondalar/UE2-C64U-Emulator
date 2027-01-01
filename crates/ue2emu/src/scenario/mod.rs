@@ -80,6 +80,26 @@ impl Machines for crate::MachineSetup {
     }
 }
 
+/// The machines of a run with a window: each one goes on the window's stage as it starts. Once the window was closed
+/// by hand no machine starts, so the scenarios left end as ERROR.
+pub struct Staged<'a> {
+    pub setup: &'a crate::MachineSetup,
+    pub stage: crate::window::Stage,
+}
+
+impl Machines for Staged<'_> {
+    fn start(&self) -> Result<live::Live> {
+        if self.stage.closed() {
+            bail!("the window was closed");
+        }
+        let live = self.setup.start()?;
+        if let Some(shown) = live.shown() {
+            self.stage.show(shown);
+        }
+        Ok(live)
+    }
+}
+
 /// One run of a scenario on a fresh machine: booted, the medium in, the steps; the result and the frame length.
 fn run_once(machines: &dyn Machines, sc: &Scenario, medium: Option<&Path>, opts: &run::RunOptions) -> Result<(run::RunResult, Vec<String>)> {
     let mut m = machines.start()?;

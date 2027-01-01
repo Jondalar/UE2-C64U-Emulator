@@ -1,6 +1,6 @@
 # S50 — Scenarios: C64RE's feature files run in ue2emu
 
-**Status:** BUILT (2027-01-01), D1-D6 with Alex; T5 (by hand with Alex) open. Usage and vocabulary:
+**Status:** BUILT (2027-01-01), D1-D6 with Alex; T1-T7 pass, T5 watched by Alex. Usage and vocabulary:
 `docs/status/scenarios.md`.
 **Repo:** UE2 (u64-emulator), standalone. C64RE can adopt the Ultimate extensions later; nothing here changes C64RE or
 TRX64.
@@ -78,8 +78,10 @@ Scenario: the PETSCII Fighter run is a feature
   the CPU is at $X, the screen shows "T"; `Given a bare machine`, `Given the region … covers …`.
 - **Run shape.** `ue2emu scenario <file|dir> [--scenario NAME] [--json]` with every `run` option for the machine
   (firmware, board, flash, settings, USB). Each scenario gets a fresh machine from the same start; the flash file is
-  read, never written. The run is headless, so the speakers stay off unless `--audio on` asks for them, as with
-  `run --headless`; `--audio-wav` writes its file either way (Alex, 2027-01-01). `emu_scenario` defaults the same.
+  read, never written. Window and sound as with `run` (Alex, 2027-01-01): without `--headless` a window follows each
+  scenario's machine in turn, with the speakers on, and closes when the run is over (closed by hand, it stops the run
+  and the scenarios left end as ERROR); with `--headless` there is no window and the speakers stay off unless
+  `--audio on`. `--audio-wav` writes its file either way. `emu_scenario` and the smoke run headless.
 - **Verdict.** Per check: pass/fail, the value found, the cycle. Per scenario: PASS / FAIL / UNCHECKED / SKIP / ERROR.
   Exit 0 all passed, 1 a failure, 2 a parse error or every run errored. Text, or JSON with `--json`.
 
@@ -129,7 +131,7 @@ after each slice). `ue2-mcp`: `emu_scenario`.
 | T2 | `scenario::tests::t2_*` | 1000 one-frame waits end within 4 cycles of start + 1000 × 19656 (PAL) and × 17095 (NTSC); holds and typing at their exact cycles |
 | T3 | `scenario::tests::t3_*` | checks decided after the steps above them; verdicts and exit codes as `feature-run.ts` |
 | T4 | `scripts/smoke-scenario.sh` on C64U 1.2.1 | 3 PASS (READY., a typed line, POKE and a memory check also over 20 frames, the console; a PRG by REST, a PC stop, a capture; the menu button and `the menu shows`), one unchecked line; a failed check exits 1; `--sweep 2` passes; the rocker without `--trx-io` exits 2; a bad line exits 2 and runs nothing |
-| T5 | `run/pfu/pfu-fight.feature` headless at `--speed max` (by the builder) | PASS: 4 checked, 1 unchecked, 17 captures, 119 s wall, flash file unchanged. By hand with Alex: open |
+| T5 | `run/pfu/pfu-fight.feature` headless at `--speed max` (by the builder) | PASS: 4 checked, 1 unchecked, 17 captures, 119 s wall, flash file unchanged. With the window and sound at real time, watched by Alex (2027-01-01): PASS, exit 0 |
 | T6 | `scenario::tests::t6_*` | C64RE's offsets for 6 seeds × 2 frame lengths (from `dist/reel/input-offset.js`); presses and releases at their cycles and listed |
 | T7 | `scripts/mcp-smoke.py` | `emu_scenario` PASS, exit code 0 |
 

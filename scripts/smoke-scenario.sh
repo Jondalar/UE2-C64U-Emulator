@@ -49,7 +49,7 @@ fail() {
 }
 
 scenario() {
-    "$bin" scenario --board c64u --firmware "$ue2" --roms "$roms" --c64-roms --speed max "$@"
+    "$bin" scenario --headless --board c64u --firmware "$ue2" --roms "$roms" --c64-roms --speed max "$@"
 }
 
 # expect_json FILE PYTHON-EXPRESSION...: each expression, over the parsed `--json` answer `d`, must be true.

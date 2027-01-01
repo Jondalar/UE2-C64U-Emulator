@@ -122,7 +122,8 @@ One line per feature, as of 0.8.4 (TRX64 v0.14.14). Details: `docs/status/`, spe
 - Control port and scripts (`--control`, `--script`): keys, type, wait, expect, screenshots, USB, joy.
 - Scenarios (S50): `ue2emu scenario` runs C64RE's Gherkin `.feature` files plus the Ultimate's steps (menu button,
   rocker, menu and console text), each scenario on a fresh machine, timed in C64 cycles, with PASS / FAIL / UNCHECKED
-  / ERROR, JSON, input offsets and sweeps; media and System Mode through the firmware's REST API; MCP `emu_scenario`.
+  / ERROR, JSON, input offsets and sweeps; media and System Mode through the firmware's REST API; a window with sound
+  that follows the scenarios, or `--headless`; MCP `emu_scenario`.
 - MCP server (`ue2-mcp`): Claude Code sessions start, drive and screenshot emulator instances.
 - Release gate `scripts/gate.sh`: workspace tests, firmware and C64 smokes, upstream E2E smoke profile.
 
